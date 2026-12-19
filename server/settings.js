@@ -1,0 +1,71 @@
+'use strict';
+
+const db = require('./db');
+
+/** Business settings, editable by admins. Stored in the `settings` table, merged over these defaults. */
+const DEFAULTS = Object.freeze({
+  // Where players send money. Shown on the deposit screen.
+  depositAccounts: [
+    { method: 'telebirr', label: 'Telebirr', accountName: 'Your name here', accountNumber: '09XXXXXXXX' }
+  ],
+  minDepositCents: 1000,
+  minWithdrawCents: 5000,
+  maxWithdrawCents: 1000000,
+  // Games a player must have played (rounds with a real bet) before withdrawing.
+  minGamesBeforeWithdraw: 3,
+  // A player must have at least one approved deposit before withdrawing.
+  requireDepositBeforeWithdraw: true,
+  withdrawMethods: ['telebirr', 'cbe', 'abyssinia', 'awash'],
+  // Paid to the inviter's bonus wallet when an invited friend's first deposit is approved.
+  referralBonusCents: 1000,
+  // Paid to a new player's bonus wallet on sign-up.
+  welcomeBonusCents: 0,
+  // SMS senders accepted by the SMS webhook (Telebirr sends from 127).
+  smsSenders: ['127', 'telebirr'],
+  // Regexes (case-insensitive) used to read incoming Telebirr SMS. Change them if Telebirr's wording changes.
+  smsAmountPattern: '(?:ETB|Birr|ብር)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
+  smsTxnPattern: '(?:transaction (?:number|id)|trans(?:action)?\\.? ?(?:no|id)|ቁጥር(?:ዎ)?)\\s*(?:is|:|ነው)?\\s*([A-Z0-9]{8,14})',
+  smsReceivedPattern: '(?:received|ተቀብለዋል|credited)'
+});
+
+let cache = null;
+let cacheAt = 0;
+
+async function getSettings() {
+  if (cache && Date.now() - cacheAt < 5000) return cache;
+  const { rows } = await db.query('SELECT key, value FROM settings');
+  const stored = Object.fromEntries(rows.map(r => [r.key, r.value]));
+  cache = { ...DEFAULTS, ...stored };
+  cacheAt = Date.now();
+  return cache;
+}
+
+function validate(key, value) {
+  if (!Object.hasOwn(DEFAULTS, key)) throw new Error(`Unknown setting ${key}`);
+  const def = DEFAULTS[key];
+  if (typeof def === 'number' && (!Number.isSafeInteger(value) || value < 0)) throw new Error(`${key} must be a whole number ≥ 0`);
+  if (typeof def === 'boolean' && typeof value !== 'boolean') throw new Error(`${key} must be true or false`);
+  if (typeof def === 'string') {
+    if (typeof value !== 'string') throw new Error(`${key} must be text`);
+    if (key.endsWith('Pattern')) new RegExp(value, 'i'); // throws on a bad pattern
+  }
+  if (Array.isArray(def) && !Array.isArray(value)) throw new Error(`${key} must be a list`);
+}
+
+async function updateSettings(changes) {
+  for (const [key, value] of Object.entries(changes)) validate(key, value);
+  await db.tx(async client => {
+    for (const [key, value] of Object.entries(changes)) {
+      await client.query(
+        'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+        [key, JSON.stringify(value)]
+      );
+    }
+  });
+  cache = null;
+  return getSettings();
+}
+
+function clearCache() { cache = null; }
+
+module.exports = { DEFAULTS, getSettings, updateSettings, clearCache };

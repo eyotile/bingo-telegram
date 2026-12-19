@@ -1,0 +1,28 @@
+{
+  "name": "bingo-telegram",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Telegram bingo bot + mini app with a fair, verifiable server-side draw",
+  "type": "commonjs",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "migrate": "node server/migrate.js",
+    "build": "npm --prefix web install && npm --prefix web run build",
+    "test": "node --test --test-concurrency=1 tests/"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "grammy": "^1.48.0",
+    "helmet": "^7.2.0",
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}

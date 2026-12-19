@@ -1,0 +1,322 @@
+'use strict';
+
+const crypto = require('crypto');
+const express = require('express');
+const db = require('../db');
+const { config } = require('../config');
+const session = require('../session');
+const { verifyInitData } = require('../telegramAuth');
+const wallet = require('../wallet');
+const users = require('../services/users');
+const deposits = require('../services/deposits');
+const withdrawals = require('../services/withdrawals');
+const { getSettings, updateSettings, DEFAULTS } = require('../settings');
+const { normalizePatterns } = require('../game/bingo');
+const { validateCommissionSettings } = require('../game/commission');
+const { toCents, wrap } = require('./player');
+
+const ADMIN_TTL = 12 * 60 * 60;
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+async function audit(actor, action, details) {
+  await db.query('INSERT INTO audit_log (actor, action, details) VALUES ($1, $2, $3)', [actor, action, JSON.stringify(details || {})]);
+}
+
+function adminRouter({ manager, broadcast }) {
+  const router = express.Router();
+
+  // Admins sign in either with ADMIN_PASSWORD or by opening the mini app as a Telegram admin.
+  router.post('/login', wrap(async (req, res) => {
+    const { password, initData } = req.body || {};
+    if (initData) {
+      try {
+        const { user } = verifyInitData(initData, config.botToken, config.initDataMaxAgeSeconds);
+        if (config.adminTelegramIds.includes(user.id)) {
+          return res.json({ token: session.sign({ admin: `tg:${user.id}` }, ADMIN_TTL) });
+        }
+      } catch { /* fall through */ }
+      return res.status(403).json({ error: 'Not an admin.' });
+    }
+    if (!config.adminPassword || !password || !safeEqual(password, config.adminPassword)) {
+      await new Promise(r => setTimeout(r, 800)); // slow down guessing
+      return res.status(401).json({ error: 'Wrong password.' });
+    }
+    res.json({ token: session.sign({ admin: 'password' }, ADMIN_TTL) });
+  }));
+
+  router.use((req, res, next) => {
+    const payload = session.verify(session.bearer(req));
+    if (!payload || !payload.admin) return res.status(401).json({ error: 'Admin sign-in required.' });
+    req.admin = payload.admin;
+    next();
+  });
+
+  const fail = (res, error) => res.status(400).json({ error: error.message, code: error.code });
+
+  router.get('/stats', wrap(async (req, res) => {
+    const day = `date_trunc('day', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'`;
+    const { rows: [s] } = await db.query(`
+      SELECT
+        (SELECT COUNT(*) FROM users) AS users,
+        (SELECT COUNT(*) FROM users WHERE created_at >= ${day}) AS users_today,
+        (SELECT COALESCE(SUM(fee_cents),0) FROM rounds WHERE status = 'finished' AND ended_at >= ${day}) AS fees_today,
+        (SELECT COALESCE(SUM(fee_cents),0) FROM rounds WHERE status = 'finished') AS fees_total,
+        (SELECT COUNT(*) FROM rounds WHERE status = 'finished' AND ended_at >= ${day}) AS games_today,
+        (SELECT COALESCE(SUM(pot_cents),0) FROM rounds WHERE status = 'finished' AND ended_at >= ${day}) AS bets_today,
+        (SELECT COALESCE(SUM(amount_cents),0) FROM deposits WHERE status = 'approved' AND decided_at >= ${day}) AS deposits_today,
+        (SELECT COALESCE(SUM(amount_cents),0) FROM withdrawals WHERE status = 'paid' AND decided_at >= ${day}) AS withdrawals_today,
+        (SELECT COUNT(*) FROM deposits WHERE status = 'pending') AS deposits_pending,
+        (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending') AS withdrawals_pending,
+        (SELECT COALESCE(SUM(main_cents),0) FROM users) AS player_main_total,
+        (SELECT COALESCE(SUM(bonus_cents),0) FROM users) AS player_bonus_total,
+        (SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE kind = 'agent_commission' AND created_at >= ${day}) AS agent_commission_today
+    `);
+    const out = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Number(v)]));
+    res.json({ stats: out, rooms: manager.summaries() });
+  }));
+
+  // ----- deposits -----
+  router.get('/deposits', wrap(async (req, res) => {
+    const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+    const { rows } = await db.query(
+      `SELECT d.*, u.first_name, u.username, u.phone, u.telegram_id
+         FROM deposits d JOIN users u ON u.id = d.user_id
+        WHERE d.status = $1 ORDER BY d.id DESC LIMIT 100`, [status]
+    );
+    res.json({ deposits: rows });
+  }));
+  router.post('/deposits/:id/approve', wrap(async (req, res) => {
+    try {
+      const amountCents = req.body.amount !== undefined && req.body.amount !== '' ? toCents(req.body.amount) : undefined;
+      const deposit = await deposits.approveDeposit(Number(req.params.id), { amountCents, reviewer: req.admin });
+      await audit(req.admin, 'deposit.approve', { id: deposit.id, amountCents: deposit.amount_cents });
+      res.json({ deposit });
+    } catch (error) { fail(res, error); }
+  }));
+  router.post('/deposits/:id/reject', wrap(async (req, res) => {
+    try {
+      const deposit = await deposits.rejectDeposit(Number(req.params.id), { reviewer: req.admin, note: req.body.note });
+      await audit(req.admin, 'deposit.reject', { id: deposit.id });
+      res.json({ deposit });
+    } catch (error) { fail(res, error); }
+  }));
+  router.post('/users/:id/deposit', wrap(async (req, res) => {
+    try {
+      const deposit = await deposits.manualDeposit(Number(req.params.id), {
+        amountCents: toCents(req.body.amount), note: req.body.note, reviewer: req.admin
+      });
+      await audit(req.admin, 'deposit.manual', { userId: Number(req.params.id), amountCents: deposit.amount_cents });
+      res.json({ deposit });
+    } catch (error) { fail(res, error); }
+  }));
+
+  router.get('/sms', wrap(async (req, res) => {
+    const { rows } = await db.query('SELECT * FROM incoming_sms ORDER BY id DESC LIMIT 100');
+    res.json({ sms: rows });
+  }));
+
+  // ----- withdrawals -----
+  router.get('/withdrawals', wrap(async (req, res) => {
+    const status = ['pending', 'paid', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+    const { rows } = await db.query(
+      `SELECT w.*, u.first_name, u.username, u.phone, u.telegram_id
+         FROM withdrawals w JOIN users u ON u.id = w.user_id
+        WHERE w.status = $1 ORDER BY w.id DESC LIMIT 100`, [status]
+    );
+    res.json({ withdrawals: rows });
+  }));
+  router.post('/withdrawals/:id/paid', wrap(async (req, res) => {
+    try {
+      const w = await withdrawals.markPaid(Number(req.params.id), { reviewer: req.admin, note: req.body.note });
+      await audit(req.admin, 'withdrawal.paid', { id: w.id });
+      res.json({ withdrawal: w });
+    } catch (error) { fail(res, error); }
+  }));
+  router.post('/withdrawals/:id/reject', wrap(async (req, res) => {
+    try {
+      const w = await withdrawals.rejectWithdrawal(Number(req.params.id), { reviewer: req.admin, note: req.body.note });
+      await audit(req.admin, 'withdrawal.reject', { id: w.id });
+      res.json({ withdrawal: w });
+    } catch (error) { fail(res, error); }
+  }));
+
+  // ----- users -----
+  router.get('/users', wrap(async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    const params = [];
+    let where = '';
+    if (q) {
+      params.push(`%${q.replace(/^@/, '')}%`, q.replace(/\D/g, '') || '-', q.toUpperCase());
+      where = `WHERE u.first_name ILIKE $1 OR u.username ILIKE $1 OR u.phone LIKE '%' || $2 || '%'
+               OR u.telegram_id::text = $2 OR u.ref_code = $3`;
+    }
+    const { rows } = await db.query(
+      `SELECT u.*, (SELECT COUNT(*) FROM users r WHERE r.referred_by = u.id) AS invited
+         FROM users u ${where} ORDER BY u.id DESC LIMIT 50`, params
+    );
+    res.json({ users: rows.map(u => ({ ...users.publicUser(u), invited: Number(u.invited) })) });
+  }));
+  router.get('/users/:id', wrap(async (req, res) => {
+    const user = await users.getById(Number(req.params.id));
+    if (!user) return res.status(404).json({ error: 'Not found' });
+    const [stats, ledger] = await Promise.all([
+      users.stats(user.id),
+      db.query('SELECT * FROM ledger WHERE user_id = $1 ORDER BY id DESC LIMIT 50', [user.id])
+    ]);
+    res.json({ user: users.publicUser(user), stats, ledger: ledger.rows });
+  }));
+  router.post('/users/:id/adjust', wrap(async (req, res) => {
+    const amount = Number(req.body.amount);
+    const walletName = req.body.wallet === 'bonus' ? 'bonus' : 'main';
+    if (!Number.isFinite(amount) || amount === 0) return res.status(400).json({ error: 'Enter a non-zero amount.' });
+    const note = String(req.body.note || '').trim();
+    if (!note) return res.status(400).json({ error: 'Write a reason.' });
+    try {
+      const balance = await db.tx(client => wallet.move(client, {
+        userId: Number(req.params.id), wallet: walletName, amountCents: Math.round(amount * 100),
+        kind: 'admin_adjust', note: `${req.admin}: ${note}`
+      }));
+      await audit(req.admin, 'user.adjust', { userId: Number(req.params.id), wallet: walletName, amount, note });
+      res.json({ balance });
+    } catch (error) { fail(res, error); }
+  }));
+  router.post('/users/:id/flags', wrap(async (req, res) => {
+    const { banned, isAgent, agentRatePct } = req.body;
+    const rate = agentRatePct === undefined ? null : Number(agentRatePct);
+    if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) return res.status(400).json({ error: 'Rate must be 0–100.' });
+    const { rows } = await db.query(
+      `UPDATE users SET banned = COALESCE($2, banned), is_agent = COALESCE($3, is_agent),
+              agent_rate_pct = COALESCE($4, agent_rate_pct) WHERE id = $1 RETURNING *`,
+      [Number(req.params.id), typeof banned === 'boolean' ? banned : null, typeof isAgent === 'boolean' ? isAgent : null, rate]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    await audit(req.admin, 'user.flags', { userId: rows[0].id, banned, isAgent, agentRatePct });
+    res.json({ user: users.publicUser(rows[0]) });
+  }));
+
+  // ----- rooms & rounds -----
+  router.get('/rooms', wrap(async (req, res) => {
+    const { rows } = await db.query('SELECT * FROM rooms ORDER BY sort_order, id');
+    res.json({ rooms: rows, live: manager.summaries() });
+  }));
+  router.post('/rooms', wrap(async (req, res) => {
+    try {
+      const room = await saveRoom(null, req.body);
+      manager.ensureEngine(room.id, true);
+      await audit(req.admin, 'room.create', room);
+      res.json({ room });
+    } catch (error) { fail(res, error); }
+  }));
+  router.patch('/rooms/:id', wrap(async (req, res) => {
+    try {
+      const room = await saveRoom(Number(req.params.id), req.body);
+      await audit(req.admin, 'room.update', room);
+      res.json({ room, note: 'Changes apply from the next round.' });
+    } catch (error) { fail(res, error); }
+  }));
+  router.get('/rounds', wrap(async (req, res) => {
+    const params = [];
+    let where = '';
+    if (req.query.roomId) { params.push(Number(req.query.roomId)); where = 'WHERE room_id = $1'; }
+    const { rows } = await db.query(
+      `SELECT id, room_id, status, card_count, player_count, pot_cents, fee_percent, fee_cents, prize_cents,
+              array_length(called, 1) AS calls, cancel_reason, seed_hash, seed, created_at, ended_at
+         FROM rounds ${where} ORDER BY id DESC LIMIT 100`, params
+    );
+    res.json({ rounds: rows });
+  }));
+  router.get('/rounds/:id', wrap(async (req, res) => {
+    const { rows } = await db.query('SELECT * FROM rounds WHERE id = $1', [Number(req.params.id)]);
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    const bets = await db.query(
+      `SELECT b.*, u.first_name, u.username FROM bets b JOIN users u ON u.id = b.user_id
+        WHERE b.round_id = $1 ORDER BY b.card_id`, [rows[0].id]
+    );
+    res.json({ round: rows[0], bets: bets.rows });
+  }));
+
+  // ----- settings -----
+  router.get('/settings', wrap(async (req, res) => res.json({ settings: await getSettings(), defaults: DEFAULTS })));
+  router.patch('/settings', wrap(async (req, res) => {
+    try {
+      const settings = await updateSettings(req.body || {});
+      await audit(req.admin, 'settings.update', req.body);
+      res.json({ settings });
+    } catch (error) { fail(res, error); }
+  }));
+
+  // ----- broadcast -----
+  router.post('/broadcast', wrap(async (req, res) => {
+    const text = String(req.body.text || '').trim();
+    if (!text) return res.status(400).json({ error: 'Write a message.' });
+    if (!broadcast) return res.status(400).json({ error: 'The bot is not configured.' });
+    const result = await broadcast(text);
+    await audit(req.admin, 'broadcast', { text, ...result });
+    res.json(result);
+  }));
+
+  router.get('/audit', wrap(async (req, res) => {
+    const { rows } = await db.query('SELECT * FROM audit_log ORDER BY id DESC LIMIT 200');
+    res.json({ entries: rows });
+  }));
+
+  return router;
+}
+
+const ROOM_FIELDS = {
+  name: v => { const s = String(v || '').trim(); if (!s || s.length > 40) throw new Error('Name is required (max 40).'); return s; },
+  stake_cents: v => { const c = toCents(v); if (!Number.isSafeInteger(c)) throw new Error('Stake must be a positive amount.'); return c; },
+  mode: v => { if (!['easy', 'strict'].includes(v)) throw new Error('Mode must be easy or strict.'); return v; },
+  patterns: v => JSON.stringify(normalizePatterns(v)),
+  selection_seconds: v => intRange(v, 10, 300, 'Selection time'),
+  call_interval_ms: v => intRange(v, 1500, 15000, 'Call interval'),
+  declaration_ms: v => intRange(v, 1000, 10000, 'Claim window'),
+  break_seconds: v => intRange(v, 3, 120, 'Break'),
+  min_players: v => intRange(v, 1, 1000, 'Minimum players'),
+  max_cards_per_user: v => intRange(v, 1, 10, 'Max cartelas per player'),
+  auto_required_from: v => intRange(v, 1, 11, 'Auto-BINGO required from'),
+  commission: v => JSON.stringify(validateCommissionSettings(v)),
+  enabled: v => Boolean(v),
+  sort_order: v => intRange(v, 0, 1000, 'Order')
+};
+
+function intRange(value, min, max, label) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${label} must be a whole number from ${min} to ${max}.`);
+  return n;
+}
+
+async function saveRoom(id, body) {
+  // The stake arrives in birr from the admin form; everything else uses column names.
+  const input = { ...body };
+  if (input.stake !== undefined) input.stake_cents = input.stake;
+  delete input.stake;
+  const values = {};
+  for (const [key, check] of Object.entries(ROOM_FIELDS)) {
+    if (input[key] !== undefined) values[key] = check(input[key]);
+  }
+  if (id === null) {
+    for (const required of ['name', 'stake_cents']) if (values[required] === undefined) throw new Error(`${required} is required.`);
+    const keys = Object.keys(values);
+    const { rows } = await db.query(
+      `INSERT INTO rooms (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`,
+      keys.map(k => values[k])
+    );
+    return rows[0];
+  }
+  const keys = Object.keys(values);
+  if (!keys.length) throw new Error('Nothing to change.');
+  const { rows } = await db.query(
+    `UPDATE rooms SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`,
+    [id, ...keys.map(k => values[k])]
+  );
+  if (!rows.length) throw new Error('Room not found.');
+  return rows[0];
+}
+
+module.exports = { adminRouter };

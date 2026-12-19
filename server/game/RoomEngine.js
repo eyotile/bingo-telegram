@@ -1,0 +1,554 @@
+'use strict';
+
+const crypto = require('crypto');
+const db = require('../db');
+const wallet = require('../wallet');
+const { CARD_IDS, getCard, letterFor, claimStatus, completedLines, normalizePatterns } = require('./bingo');
+const fairness = require('./fairness');
+const { calculateCommissionPercent } = require('./commission');
+
+class GameError extends Error {
+  constructor(code, message) {
+    super(message || code);
+    this.code = code;
+  }
+}
+
+const FIRST_CALL_DELAY_MS = 2500;
+
+/**
+ * Runs the rounds of one room. All state changes go through `this.run()`, a per-room queue, so the
+ * in-memory state and the database never disagree (for example a cartela purchase racing the
+ * selection countdown).
+ *
+ * Round lifecycle: selecting → playing → finished | cancelled → (break) → next round.
+ */
+class RoomEngine {
+  constructor(roomId, { emitter, log = console, seedFn = fairness.newSeed, onBalance } = {}) {
+    this.roomId = roomId;
+    this.emitter = emitter;            // { toRoom(roomId, event, data), toUser(userId, event, data) }
+    this.log = log;
+    this.seedFn = seedFn;
+    this.onBalance = onBalance || (() => {});
+    this.room = null;
+    this.round = null;
+    this.timer = null;
+    this.queue = Promise.resolve();
+    this.stopped = false;
+    this.nextRoundAt = null;
+  }
+
+  // ---------- plumbing ----------
+
+  run(fn) {
+    const result = this.queue.then(() => (this.stopped ? null : fn()));
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  schedule(ms, fn) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.run(fn).catch(error => this.fail(error));
+    }, Math.max(0, ms));
+  }
+
+  async fail(error) {
+    this.log.error(`[room ${this.roomId}] ${error.stack || error}`);
+    // Protect players' money first: refund whatever is in flight, then start over.
+    try {
+      await this.run(() => this.cancelRound('error'));
+    } catch (inner) {
+      this.log.error(`[room ${this.roomId}] could not cancel round: ${inner.stack || inner}`);
+      this.round = null;
+      this.schedule(10000, () => this.newRound());
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+  }
+
+  start() {
+    this.stopped = false;
+    return this.run(() => this.newRound());
+  }
+
+  // ---------- round lifecycle ----------
+
+  async loadRoom() {
+    const { rows } = await db.query('SELECT * FROM rooms WHERE id = $1', [this.roomId]);
+    if (!rows.length) throw new Error(`Room ${this.roomId} not found`);
+    this.room = rows[0];
+    this.room.patterns = normalizePatterns(this.room.patterns);
+    return this.room;
+  }
+
+  async newRound() {
+    clearTimeout(this.timer);
+    await this.loadRoom();
+    if (!this.room.enabled) {
+      this.round = null;
+      this.nextRoundAt = null;
+      this.broadcastState();
+      this.schedule(10000, () => this.newRound());
+      return;
+    }
+    const seed = this.seedFn();
+    const seedHash = fairness.commitment(seed);
+    const { rows } = await db.query(
+      `INSERT INTO rounds (room_id, status, mode, patterns, stake_cents, seed_hash)
+       VALUES ($1, 'selecting', $2, $3, $4, $5) RETURNING id`,
+      [this.room.id, this.room.mode, JSON.stringify(this.room.patterns), this.room.stake_cents, seedHash]
+    );
+    const id = rows[0].id;
+    this.round = {
+      id,
+      status: 'selecting',
+      mode: this.room.mode,
+      patterns: this.room.patterns,
+      stakeCents: this.room.stake_cents,
+      seed,
+      seedHash,
+      order: fairness.drawOrder(seed, id),
+      called: [],
+      cards: new Map(),          // cardId -> { betId, userId, fromBonus, fromMain, disqualified }
+      autoByUser: new Map(),     // userId -> boolean
+      claims: new Set(),         // cardIds with a valid claim on the current number
+      claimWindowEndsAt: null,
+      selectingEndsAt: Date.now() + this.room.selection_seconds * 1000,
+      potCents: 0,
+      feePercent: 0,
+      prizeCents: 0
+    };
+    this.nextRoundAt = null;
+    this.broadcastState();
+    this.schedule(this.room.selection_seconds * 1000, () => this.closeSelection());
+  }
+
+  playersOf(round = this.round) {
+    return new Set([...round.cards.values()].map(c => c.userId));
+  }
+
+  estimate(round = this.round) {
+    const cardCount = round.cards.size;
+    const potCents = cardCount * round.stakeCents;
+    if (!cardCount) return { potCents: 0, feePercent: 0, feeCents: 0, prizeCents: 0 };
+    const feePercent = Number(calculateCommissionPercent(this.room.commission, cardCount));
+    const feeCents = Math.round((potCents * feePercent) / 100);
+    return { potCents, feePercent, feeCents, prizeCents: potCents - feeCents };
+  }
+
+  async closeSelection() {
+    const round = this.round;
+    if (!round || round.status !== 'selecting') return;
+    const players = this.playersOf(round);
+    if (players.size < this.room.min_players) {
+      await this.cancelRound(players.size === 0 ? 'no_players' : 'not_enough_players');
+      return;
+    }
+    const { potCents, feePercent, feeCents, prizeCents } = this.estimate(round);
+    Object.assign(round, { status: 'playing', potCents, feePercent, feeCents, prizeCents });
+    await db.query(
+      `UPDATE rounds SET status = 'playing', started_at = now(), card_count = $2, player_count = $3,
+         pot_cents = $4, fee_percent = $5, fee_cents = $6, prize_cents = $7
+       WHERE id = $1`,
+      [round.id, round.cards.size, players.size, potCents, feePercent, feeCents, prizeCents]
+    );
+    this.broadcastState();
+    this.schedule(FIRST_CALL_DELAY_MS, () => this.callNext());
+  }
+
+  async callNext() {
+    const round = this.round;
+    if (!round || round.status !== 'playing' || round.claimWindowEndsAt) return;
+    if (round.called.length >= 75) {
+      await this.cancelRound('no_winner');
+      return;
+    }
+    const number = round.order[round.called.length];
+    round.called.push(number);
+    await db.query('UPDATE rounds SET called = array_append(called, $2) WHERE id = $1', [round.id, number]);
+    this.emitter.toRoom(this.roomId, 'number_called', {
+      roomId: this.roomId, roundId: round.id, number, letter: letterFor(number), index: round.called.length
+    });
+
+    const called = new Set(round.called);
+    for (const [cardId, entry] of round.cards) {
+      if (entry.disqualified) continue;
+      const auto = round.mode === 'easy' || round.autoByUser.get(entry.userId) !== false;
+      if (!auto) continue;
+      const { status } = claimStatus(getCard(cardId), called, number, round.patterns);
+      if (status === 'fresh') round.claims.add(cardId);
+    }
+
+    if (round.claims.size) {
+      if (round.mode === 'easy') {
+        await this.settle();
+      } else {
+        this.openClaimWindow();
+      }
+      return;
+    }
+    // After the last ball, give manual players one more interval to claim before ending.
+    this.schedule(this.room.call_interval_ms, () => this.callNext());
+  }
+
+  openClaimWindow() {
+    const round = this.round;
+    if (round.claimWindowEndsAt) return;
+    round.claimWindowEndsAt = Date.now() + this.room.declaration_ms;
+    this.emitter.toRoom(this.roomId, 'claim_window', {
+      roomId: this.roomId, roundId: round.id, endsAt: round.claimWindowEndsAt
+    });
+    this.schedule(this.room.declaration_ms, () => this.settle());
+  }
+
+  async settle() {
+    const round = this.round;
+    if (!round || round.status !== 'playing' || !round.claims.size) return;
+    clearTimeout(this.timer);
+    const winners = [...round.claims].sort((a, b) => a - b);
+    const shareCents = Math.floor(round.prizeCents / winners.length);
+    // Rounding leftovers stay with the house so payouts never exceed the prize.
+    const feeCents = round.potCents - shareCents * winners.length;
+    const called = new Set(round.called);
+    const lastNumber = round.called[round.called.length - 1];
+
+    const result = await db.tx(async client => {
+      const paid = [];
+      for (const cardId of winners) {
+        const entry = round.cards.get(cardId);
+        await client.query(`UPDATE bets SET status = 'won', win_cents = $2 WHERE id = $1`, [entry.betId, shareCents]);
+        if (shareCents > 0) {
+          await wallet.move(client, {
+            userId: entry.userId, wallet: 'main', amountCents: shareCents,
+            kind: 'win', refType: 'round', refId: round.id
+          });
+        }
+        paid.push(entry.userId);
+      }
+      await client.query(
+        `UPDATE bets SET status = 'lost' WHERE round_id = $1 AND status = 'active'`, [round.id]
+      );
+      await this.payAgentCommissions(client, round, feeCents);
+      await client.query(
+        `UPDATE rounds SET status = 'finished', ended_at = now(), seed = $2, fee_cents = $3 WHERE id = $1`,
+        [round.id, round.seed, feeCents]
+      );
+      const { rows } = await client.query(
+        `SELECT id, first_name, username FROM users WHERE id = ANY($1::bigint[])`, [paid]
+      );
+      return new Map(rows.map(r => [r.id, r]));
+    });
+
+    round.status = 'finished';
+    const winnerList = winners.map(cardId => {
+      const entry = round.cards.get(cardId);
+      const user = result.get(entry.userId) || {};
+      const status = claimStatus(getCard(cardId), called, lastNumber, round.patterns);
+      return {
+        cardId,
+        name: user.first_name || user.username || 'Player',
+        card: getCard(cardId),
+        lines: status.lines.map(l => l.cells),
+        prizeCents: shareCents,
+        userRef: publicUserRef(entry.userId)
+      };
+    });
+    this.emitter.toRoom(this.roomId, 'round_result', {
+      roomId: this.roomId,
+      roundId: round.id,
+      winners: winnerList,
+      prizeCents: round.prizeCents,
+      called: round.called,
+      seed: round.seed,
+      seedHash: round.seedHash
+    });
+    for (const userId of new Set(winners.map(id => round.cards.get(id).userId))) this.onBalance(userId);
+    this.scheduleNextRound();
+  }
+
+  async payAgentCommissions(client, round, feeCents) {
+    if (feeCents <= 0 || round.potCents <= 0) return;
+    const { rows } = await client.query(
+      `SELECT b.amount_cents, a.id AS agent_id, a.agent_rate_pct
+         FROM bets b
+         JOIN users u ON u.id = b.user_id
+         JOIN users a ON a.id = u.referred_by AND a.is_agent AND a.agent_rate_pct > 0
+        WHERE b.round_id = $1 AND b.status IN ('won', 'lost', 'disqualified')`,
+      [round.id]
+    );
+    const perAgent = new Map();
+    for (const row of rows) {
+      const share = Math.floor((feeCents * row.amount_cents * Number(row.agent_rate_pct)) / (round.potCents * 100));
+      if (share > 0) perAgent.set(row.agent_id, (perAgent.get(row.agent_id) || 0) + share);
+    }
+    for (const [agentId, amount] of perAgent) {
+      await wallet.move(client, {
+        userId: agentId, wallet: 'main', amountCents: amount,
+        kind: 'agent_commission', refType: 'round', refId: round.id
+      });
+      this.onBalance(agentId);
+    }
+  }
+
+  /** Refunds every stake in the round and ends it. Used for too few players, no winner and errors. */
+  async cancelRound(reason) {
+    const round = this.round;
+    clearTimeout(this.timer);
+    if (!round || round.status === 'finished' || round.status === 'cancelled') {
+      this.scheduleNextRound();
+      return;
+    }
+    await refundRound(round.id, reason, round.seed);
+    round.status = 'cancelled';
+    this.emitter.toRoom(this.roomId, 'round_cancelled', {
+      roomId: this.roomId, roundId: round.id, reason, seed: round.seed, seedHash: round.seedHash
+    });
+    for (const userId of this.playersOf(round)) this.onBalance(userId);
+    this.scheduleNextRound();
+  }
+
+  scheduleNextRound() {
+    const breakMs = (this.room ? this.room.break_seconds : 8) * 1000;
+    this.nextRoundAt = Date.now() + breakMs;
+    this.schedule(breakMs, () => this.newRound());
+  }
+
+  // ---------- player actions ----------
+
+  selectCard(user, cardId) {
+    return this.run(async () => {
+      const round = this.requireSelecting();
+      cardId = Number(cardId);
+      if (!getCard(cardId)) throw new GameError('BAD_CARD', 'Unknown cartela.');
+      if (user.banned) throw new GameError('BANNED', 'Your account is suspended.');
+      const existing = round.cards.get(cardId);
+      if (existing) {
+        throw new GameError(existing.userId === user.id ? 'ALREADY_YOURS' : 'TAKEN', 'This cartela is taken.');
+      }
+      const mine = [...round.cards.values()].filter(c => c.userId === user.id).length;
+      if (mine >= this.room.max_cards_per_user) {
+        throw new GameError('MAX_CARDS', `You can pick up to ${this.room.max_cards_per_user} cartelas.`);
+      }
+      const autoClaim = this.autoFor(round, user.id, mine + 1);
+      const entry = await db.tx(async client => {
+        const { rows } = await client.query(
+          `INSERT INTO bets (round_id, user_id, card_id, amount_cents, auto_claim)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+          [round.id, user.id, cardId, round.stakeCents, autoClaim]
+        );
+        const betId = rows[0].id;
+        const split = await wallet.debitStake(client, user.id, round.stakeCents, { refType: 'bet', refId: betId });
+        await client.query('UPDATE bets SET from_bonus_cents = $2 WHERE id = $1', [betId, split.fromBonus]);
+        return { betId, userId: user.id, fromBonus: split.fromBonus, fromMain: split.fromMain, disqualified: false };
+      });
+      round.cards.set(cardId, entry);
+      round.autoByUser.set(user.id, autoClaim);
+      this.broadcastCards();
+      this.onBalance(user.id);
+      return this.myState(user.id);
+    });
+  }
+
+  deselectCard(user, cardId) {
+    return this.run(async () => {
+      const round = this.requireSelecting();
+      cardId = Number(cardId);
+      const entry = round.cards.get(cardId);
+      if (!entry || entry.userId !== user.id) throw new GameError('NOT_YOURS', 'That is not your cartela.');
+      await db.tx(async client => {
+        await client.query(`UPDATE bets SET status = 'refunded' WHERE id = $1`, [entry.betId]);
+        await wallet.refundStake(client, user.id, entry, { refType: 'bet', refId: entry.betId });
+      });
+      round.cards.delete(cardId);
+      this.broadcastCards();
+      this.onBalance(user.id);
+      return this.myState(user.id);
+    });
+  }
+
+  setAutoClaim(user, enabled) {
+    return this.run(async () => {
+      const round = this.round;
+      if (!round || (round.status !== 'selecting' && round.status !== 'playing')) {
+        throw new GameError('NO_ROUND', 'No round is running.');
+      }
+      if (round.mode === 'easy') return this.myState(user.id); // always automatic
+      const count = [...round.cards.values()].filter(c => c.userId === user.id).length;
+      if (!enabled && count >= this.room.auto_required_from) {
+        throw new GameError('AUTO_REQUIRED', `Auto-BINGO is required with ${this.room.auto_required_from} or more cartelas.`);
+      }
+      round.autoByUser.set(user.id, Boolean(enabled));
+      await db.query('UPDATE bets SET auto_claim = $3 WHERE round_id = $1 AND user_id = $2', [round.id, user.id, Boolean(enabled)]);
+      return this.myState(user.id);
+    });
+  }
+
+  /** Manual BINGO claim (strict rooms). A wrong or late claim disqualifies the cartela. */
+  claim(user, cardId) {
+    return this.run(async () => {
+      const round = this.round;
+      if (!round || round.status !== 'playing' || !round.called.length) {
+        throw new GameError('NOT_PLAYING', 'The game has not started.');
+      }
+      cardId = Number(cardId);
+      const entry = round.cards.get(cardId);
+      if (!entry || entry.userId !== user.id) throw new GameError('NOT_YOURS', 'That is not your cartela.');
+      if (entry.disqualified) throw new GameError('DISQUALIFIED', 'This cartela was disqualified.');
+      if (round.claims.has(cardId)) return { ok: true, cardId, status: 'accepted' };
+      // Easy rooms are fully automatic: the server already checks every cartela after each call.
+      if (round.mode === 'easy') return { ok: false, cardId, status: 'automatic' };
+
+      const lastNumber = round.called[round.called.length - 1];
+      const { status } = claimStatus(getCard(cardId), new Set(round.called), lastNumber, round.patterns);
+      if (status === 'fresh') {
+        round.claims.add(cardId);
+        this.openClaimWindow();
+        return { ok: true, cardId, status: 'accepted' };
+      }
+      entry.disqualified = true;
+      await db.query(`UPDATE bets SET status = 'disqualified' WHERE id = $1`, [entry.betId]);
+      const reason = status === 'late' ? 'late' : 'no_bingo';
+      this.emitter.toUser(user.id, 'card_disqualified', { roomId: this.roomId, roundId: round.id, cardId, reason });
+      return { ok: false, cardId, status: 'disqualified', reason };
+    });
+  }
+
+  autoFor(round, userId, cardCount) {
+    if (round.mode === 'easy') return true;
+    if (cardCount >= this.room.auto_required_from) return true;
+    return round.autoByUser.has(userId) ? round.autoByUser.get(userId) : true;
+  }
+
+  requireSelecting() {
+    const round = this.round;
+    if (!round || round.status !== 'selecting' || Date.now() >= round.selectingEndsAt) {
+      throw new GameError('SELECTION_CLOSED', 'Selection time is over. Wait for the next round.');
+    }
+    return round;
+  }
+
+  // ---------- views ----------
+
+  publicState() {
+    const room = this.room;
+    const round = this.round;
+    const base = room ? {
+      roomId: room.id,
+      name: room.name,
+      stakeCents: room.stake_cents,
+      mode: room.mode,
+      patterns: room.patterns,
+      maxCardsPerUser: room.max_cards_per_user,
+      autoRequiredFrom: room.auto_required_from,
+      minPlayers: room.min_players,
+      callIntervalMs: room.call_interval_ms,
+      enabled: room.enabled,
+      totalCards: CARD_IDS.length,
+      nextRoundAt: this.nextRoundAt
+    } : { roomId: this.roomId };
+    if (!round) return { ...base, round: null };
+    const live = round.status === 'selecting' ? this.estimate(round) : round;
+    return {
+      ...base,
+      round: {
+        id: round.id,
+        status: round.status,
+        mode: round.mode,
+        seedHash: round.seedHash,
+        selectingEndsAt: round.selectingEndsAt,
+        called: round.called,
+        taken: [...round.cards.keys()],
+        cardCount: round.cards.size,
+        playerCount: this.playersOf(round).size,
+        potCents: live.potCents,
+        feePercent: live.feePercent,
+        prizeCents: live.prizeCents,
+        claimWindowEndsAt: round.claimWindowEndsAt
+      }
+    };
+  }
+
+  myState(userId) {
+    const round = this.round;
+    if (!round) return { roundId: null, cards: [], autoClaim: true };
+    const cards = [...round.cards.entries()]
+      .filter(([, entry]) => entry.userId === userId)
+      .map(([cardId, entry]) => ({ cardId, card: getCard(cardId), disqualified: entry.disqualified }));
+    const autoClaim = round.mode === 'easy' ? true : this.autoFor(round, userId, cards.length);
+    return { roundId: round.id, cards, autoClaim };
+  }
+
+  summary() {
+    const state = this.publicState();
+    const r = state.round;
+    return {
+      roomId: state.roomId,
+      name: state.name,
+      stakeCents: state.stakeCents,
+      mode: state.mode,
+      enabled: state.enabled,
+      status: r ? r.status : 'idle',
+      selectingEndsAt: r ? r.selectingEndsAt : null,
+      playerCount: r ? r.playerCount : 0,
+      cardCount: r ? r.cardCount : 0,
+      prizeCents: r ? r.prizeCents : 0,
+      calledCount: r ? r.called.length : 0,
+      nextRoundAt: state.nextRoundAt
+    };
+  }
+
+  broadcastState() {
+    this.emitter.toRoom(this.roomId, 'room_state', this.publicState());
+  }
+
+  broadcastCards() {
+    const round = this.round;
+    const live = this.estimate(round);
+    this.emitter.toRoom(this.roomId, 'cards_update', {
+      roomId: this.roomId,
+      roundId: round.id,
+      taken: [...round.cards.keys()],
+      cardCount: round.cards.size,
+      playerCount: this.playersOf(round).size,
+      potCents: live.potCents,
+      feePercent: live.feePercent,
+      prizeCents: live.prizeCents
+    });
+  }
+}
+
+/** Short non-identifying tag so a winner can recognise themselves without exposing user ids. */
+function publicUserRef(userId) {
+  return crypto.createHash('sha256').update(`user:${userId}`).digest('hex').slice(0, 10);
+}
+
+/** Refunds all live bets of a round and marks it cancelled. Safe to call for any unfinished round. */
+async function refundRound(roundId, reason, seed = null) {
+  return db.tx(async client => {
+    const { rows } = await client.query(
+      `SELECT id, user_id, amount_cents, from_bonus_cents FROM bets
+        WHERE round_id = $1 AND status IN ('active', 'disqualified') FOR UPDATE`,
+      [roundId]
+    );
+    for (const bet of rows) {
+      await wallet.refundStake(client, bet.user_id, {
+        fromBonus: bet.from_bonus_cents,
+        fromMain: bet.amount_cents - bet.from_bonus_cents
+      }, { refType: 'bet', refId: bet.id });
+      await client.query(`UPDATE bets SET status = 'refunded' WHERE id = $1`, [bet.id]);
+    }
+    await client.query(
+      `UPDATE rounds SET status = 'cancelled', cancel_reason = $2, ended_at = now(),
+              seed = COALESCE($3, seed) WHERE id = $1`,
+      [roundId, reason, seed]
+    );
+    return rows.map(r => r.user_id);
+  });
+}
+
+module.exports = { RoomEngine, GameError, refundRound, publicUserRef };
