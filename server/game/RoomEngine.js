@@ -233,7 +233,7 @@ class RoomEngine {
       await client.query(
         `UPDATE bets SET status = 'lost' WHERE round_id = $1 AND status = 'active'`, [round.id]
       );
-      await this.payAgentCommissions(client, round, feeCents);
+      const agentIds = await this.payAgentCommissions(client, round, feeCents);
       await client.query(
         `UPDATE rounds SET status = 'finished', ended_at = now(), seed = $2, fee_cents = $3 WHERE id = $1`,
         [round.id, round.seed, feeCents]
@@ -241,13 +241,13 @@ class RoomEngine {
       const { rows } = await client.query(
         `SELECT id, first_name, username FROM users WHERE id = ANY($1::bigint[])`, [paid]
       );
-      return new Map(rows.map(r => [r.id, r]));
+      return { names: new Map(rows.map(r => [r.id, r])), agentIds };
     });
 
     round.status = 'finished';
     const winnerList = winners.map(cardId => {
       const entry = round.cards.get(cardId);
-      const user = result.get(entry.userId) || {};
+      const user = result.names.get(entry.userId) || {};
       const status = claimStatus(getCard(cardId), called, lastNumber, round.patterns);
       return {
         cardId,
@@ -268,11 +268,12 @@ class RoomEngine {
       seedHash: round.seedHash
     });
     for (const userId of new Set(winners.map(id => round.cards.get(id).userId))) this.onBalance(userId);
+    for (const agentId of result.agentIds) this.onBalance(agentId);
     this.scheduleNextRound();
   }
 
   async payAgentCommissions(client, round, feeCents) {
-    if (feeCents <= 0 || round.potCents <= 0) return;
+    if (feeCents <= 0 || round.potCents <= 0) return [];
     const { rows } = await client.query(
       `SELECT b.amount_cents, a.id AS agent_id, a.agent_rate_pct
          FROM bets b
@@ -291,8 +292,8 @@ class RoomEngine {
         userId: agentId, wallet: 'main', amountCents: amount,
         kind: 'agent_commission', refType: 'round', refId: round.id
       });
-      this.onBalance(agentId);
     }
+    return [...perAgent.keys()];
   }
 
   /** Refunds every stake in the round and ends it. Used for too few players, no winner and errors. */
