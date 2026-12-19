@@ -13,7 +13,7 @@
     "dev": "node --watch server/index.js",
     "migrate": "node server/migrate.js",
     "build": "npm --prefix web install && npm --prefix web run build",
-    "test": "node --test --test-concurrency=1 tests/"
+    "test": "node --test --test-concurrency=1 tests/*.test.js"
   },
   "dependencies": {
     "express": "^4.22.3",

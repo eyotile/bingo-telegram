@@ -1,0 +1,307 @@
+'use strict';
+
+const { db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder, quietLog } = require('./helpers');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { RoomEngine } = require('../server/game/RoomEngine');
+const { GameManager } = require('../server/game/GameManager');
+const { getCard, claimStatus } = require('../server/game/bingo');
+
+const EASY_ROOM = 1;   // 5 Birr, easy
+const STRICT_ROOM = 3; // 20 Birr, strict
+
+/** An engine whose timers never fire: the test drives every step. */
+function manualEngine(roomId, rec, opts = {}) {
+  const engine = new RoomEngine(roomId, { emitter: rec.emitter, log: quietLog, ...opts });
+  engine.schedule = () => {};
+  return engine;
+}
+
+async function feeOf(roundId) {
+  const { rows } = await db.query('SELECT * FROM rounds WHERE id = $1', [roundId]);
+  return rows[0];
+}
+
+async function playToEnd(engine) {
+  for (let i = 0; i < 80 && engine.round.status === 'playing'; i++) {
+    if (engine.round.claimWindowEndsAt) await engine.run(() => engine.settle());
+    else await engine.run(() => engine.callNext());
+  }
+}
+
+test.beforeEach(resetDb);
+test.after(() => db.close());
+
+test('easy room: full round pays the winner and conserves money', async () => {
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 5000, bonus: 300 });
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec);
+  await engine.start();
+  const before = await totalMoney();
+
+  await engine.selectCard(a, 1);
+  await engine.selectCard(a, 2);
+  await engine.selectCard(b, 3);
+  // Bonus is spent first: b had 3.00 bonus, the 5.00 stake takes all of it plus 2.00 main.
+  assert.deepEqual(await balances(b.id), { main: 4800, bonus: 0 });
+
+  await engine.run(() => engine.closeSelection());
+  assert.equal(engine.round.status, 'playing');
+  assert.equal(engine.round.potCents, 1500);
+
+  await playToEnd(engine);
+  assert.equal(engine.round.status, 'finished');
+  const round = await feeOf(engine.round.id);
+  assert.equal(round.status, 'finished');
+  assert.ok(round.seed, 'seed is revealed after the round');
+
+  const result = rec.of('round_result')[0].data;
+  assert.ok(result.winners.length >= 1);
+  const paid = result.winners.reduce((sum, w) => sum + w.prizeCents, 0);
+  assert.equal(paid + Number(round.fee_cents), 1500, 'prize + house fee = pot');
+  assert.equal(await totalMoney(), before - Number(round.fee_cents), 'only the house fee leaves player wallets');
+
+  // Every winner really has a completed line using the last called number.
+  const called = new Set(round.called);
+  for (const w of result.winners) {
+    assert.equal(claimStatus(getCard(w.cardId), called, round.called[round.called.length - 1], round.patterns).status, 'fresh');
+  }
+  const bets = (await db.query('SELECT status FROM bets WHERE round_id = $1', [round.id])).rows.map(r => r.status);
+  assert.ok(bets.every(s => s === 'won' || s === 'lost'));
+  await assertLedgerConsistent(assert);
+});
+
+test('selection rules: taken, max cards, funds, deselect refund, closed', async () => {
+  const a = await createUser(1, { main: 3000 });
+  const b = await createUser(2, { main: 400 });
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec);
+  await engine.start();
+
+  await engine.selectCard(a, 10);
+  await assert.rejects(engine.selectCard(b, 10), { code: 'TAKEN' });
+  await assert.rejects(engine.selectCard(a, 10), { code: 'ALREADY_YOURS' });
+  await assert.rejects(engine.selectCard(b, 11), { code: 'INSUFFICIENT_FUNDS' });
+  await assert.rejects(engine.selectCard(a, 999), { code: 'BAD_CARD' });
+  await engine.selectCard(a, 11);
+  await engine.selectCard(a, 12);
+  await engine.selectCard(a, 13);
+  await assert.rejects(engine.selectCard(a, 14), { code: 'MAX_CARDS' });
+  assert.equal((await balances(a.id)).main, 1000);
+
+  await engine.deselectCard(a, 13);
+  assert.equal((await balances(a.id)).main, 1500);
+  await assert.rejects(engine.deselectCard(b, 12), { code: 'NOT_YOURS' });
+  // A deselected cartela is free again for someone else.
+  const c = await createUser(3, { main: 1000 });
+  await engine.selectCard(c, 13);
+
+  engine.round.selectingEndsAt = Date.now() - 1;
+  await assert.rejects(engine.selectCard(c, 20), { code: 'SELECTION_CLOSED' });
+  await assert.rejects(engine.deselectCard(a, 10), { code: 'SELECTION_CLOSED' });
+  assert.deepEqual(rec.of('cards_update').at(-1).data.taken.sort((x, y) => x - y), [10, 11, 12, 13]);
+  await assertLedgerConsistent(assert);
+});
+
+test('too few players: round is cancelled and everyone is refunded', async () => {
+  const a = await createUser(1, { main: 2000, bonus: 100 });
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec);
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(a, 2); // two cards, but one player; min_players is 2
+  await engine.run(() => engine.closeSelection());
+  assert.equal(engine.round.status, 'cancelled');
+  assert.equal(rec.of('round_cancelled')[0].data.reason, 'not_enough_players');
+  assert.deepEqual(await balances(a.id), { main: 2000, bonus: 100 });
+  await assertLedgerConsistent(assert);
+});
+
+/** Plays calls until `card` has a line that uses the last number. */
+async function callUntilFresh(engine, cardId) {
+  for (let i = 0; i < 75; i++) {
+    await engine.run(() => engine.callNext());
+    const called = engine.round.called;
+    if (claimStatus(getCard(cardId), new Set(called), called.at(-1), engine.round.patterns).status === 'fresh') return;
+  }
+  throw new Error('card never completed');
+}
+
+async function strictSetup() {
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 10000 });
+  const rec = recorder();
+  const engine = manualEngine(STRICT_ROOM, rec);
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, 2);
+  await engine.setAutoClaim(a, false);
+  await engine.setAutoClaim(b, false);
+  await engine.run(() => engine.closeSelection());
+  return { a, b, rec, engine };
+}
+
+test('strict room: on-time manual claim wins', async () => {
+  const { a, rec, engine } = await strictSetup();
+  await callUntilFresh(engine, 1);
+  const res = await engine.claim(a, 1);
+  assert.equal(res.status, 'accepted');
+  assert.ok(rec.of('claim_window').length === 1);
+  // No new balls during the claim window.
+  const calls = engine.round.called.length;
+  await engine.run(() => engine.callNext());
+  assert.equal(engine.round.called.length, calls);
+  await engine.run(() => engine.settle());
+  const result = rec.of('round_result')[0].data;
+  assert.deepEqual(result.winners.map(w => w.cardId), [1]);
+  // pot 40.00, 20% fee → 32.00 prize
+  assert.equal(result.winners[0].prizeCents, 3200);
+  assert.equal((await balances(a.id)).main, 10000 - 2000 + 3200);
+  await assertLedgerConsistent(assert);
+});
+
+test('strict room: a false claim disqualifies the cartela', async () => {
+  const { a, rec, engine } = await strictSetup();
+  await engine.run(() => engine.callNext());
+  const res = await engine.claim(a, 1);
+  assert.equal(res.status, 'disqualified');
+  assert.equal(res.reason, 'no_bingo');
+  assert.equal(rec.of('card_disqualified')[0].to, `user:${a.id}`);
+  await assert.rejects(engine.claim(a, 1), { code: 'DISQUALIFIED' });
+  const bet = (await db.query('SELECT status FROM bets WHERE card_id = 1')).rows[0];
+  assert.equal(bet.status, 'disqualified');
+});
+
+test('strict room: claiming after the next ball is late and disqualifies', async () => {
+  const { a, engine } = await strictSetup();
+  await callUntilFresh(engine, 1);
+  await engine.run(() => engine.callNext()); // player missed the moment
+  const res = await engine.claim(a, 1);
+  assert.equal(res.status, 'disqualified');
+  assert.equal(res.reason, 'late');
+});
+
+test('strict room: Auto-BINGO is required from 3 cartelas and claims automatically', async () => {
+  const a = await createUser(1, { main: 20000 });
+  const b = await createUser(2, { main: 20000 });
+  const rec = recorder();
+  const engine = manualEngine(STRICT_ROOM, rec);
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(a, 2);
+  await engine.selectCard(a, 3);
+  await assert.rejects(engine.setAutoClaim(a, false), { code: 'AUTO_REQUIRED' });
+  await engine.selectCard(b, 4);
+  await engine.setAutoClaim(b, false);
+  await engine.run(() => engine.closeSelection());
+  await playToEnd(engine);
+  const result = rec.of('round_result')[0]?.data;
+  // b never claims, so either a's auto cartela wins or nobody does and everyone is refunded.
+  if (result) assert.ok(result.winners.every(w => [1, 2, 3].includes(w.cardId)));
+  else assert.equal(rec.of('round_cancelled')[0].data.reason, 'no_winner');
+  await assertLedgerConsistent(assert);
+});
+
+test('easy room: manual claims are ignored, never disqualified', async () => {
+  const a = await createUser(1, { main: 5000 });
+  const b = await createUser(2, { main: 5000 });
+  const engine = manualEngine(EASY_ROOM, recorder());
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, 2);
+  await engine.run(() => engine.closeSelection());
+  await engine.run(() => engine.callNext());
+  const res = await engine.claim(a, 1);
+  assert.equal(res.status, 'automatic');
+  assert.equal(engine.round.cards.get(1).disqualified, false);
+});
+
+test('ties split the prize equally; leftover santim stays with the house', async () => {
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 10000 });
+  const c = await createUser(3, { main: 10000 });
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec);
+  await engine.start();
+  for (const [u, card] of [[a, 1], [b, 2], [c, 3]]) await engine.selectCard(u, card);
+  await engine.run(() => engine.closeSelection());
+  await engine.run(() => engine.callNext());
+  // Simulate three cartelas completing on the same ball.
+  engine.round.claims = new Set([1, 2, 3]);
+  await engine.run(() => engine.settle());
+  // pot 15.00, 20% fee → prize 12.00, 4.00 each
+  const result = rec.of('round_result')[0].data;
+  assert.deepEqual(result.winners.map(w => w.prizeCents), [400, 400, 400]);
+
+  // With a prize that doesn't divide evenly the remainder goes to the house.
+  const engine2 = manualEngine(EASY_ROOM, recorder());
+  await engine2.start();
+  await engine2.selectCard(a, 5);
+  await engine2.selectCard(b, 6);
+  await engine2.selectCard(c, 7);
+  await engine2.run(() => engine2.closeSelection());
+  engine2.round.prizeCents = 1001;
+  await engine2.run(() => engine2.callNext());
+  engine2.round.claims = new Set([5, 6, 7]);
+  await engine2.run(() => engine2.settle());
+  const round = await feeOf(engine2.round.id);
+  assert.equal(Number(round.fee_cents), 1500 - 333 * 3);
+  await assertLedgerConsistent(assert);
+});
+
+test('agents earn their share of the house fee from referred players', async () => {
+  const agent = await createUser(50, { isAgent: true, agentRate: 25 });
+  const a = await createUser(1, { main: 5000, referredBy: agent.id });
+  const b = await createUser(2, { main: 5000 });
+  const engine = manualEngine(EASY_ROOM, recorder());
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, 2);
+  await engine.run(() => engine.closeSelection());
+  await playToEnd(engine);
+  const round = await feeOf(engine.round.id);
+  // a staked half the pot, so the agent gets 25% of half the fee.
+  const expected = Math.floor((Number(round.fee_cents) * 500 * 25) / (1000 * 100));
+  assert.equal((await balances(agent.id)).main, expected);
+  await assertLedgerConsistent(assert);
+});
+
+test('restart recovery refunds rounds that were left open', async () => {
+  const a = await createUser(1, { main: 5000, bonus: 200 });
+  const b = await createUser(2, { main: 5000 });
+  const engine = manualEngine(EASY_ROOM, recorder());
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, 2);
+  await engine.run(() => engine.closeSelection());
+  await engine.run(() => engine.callNext());
+  engine.stop(); // simulate a crash mid-game
+
+  const manager = new GameManager({ emitter: recorder().emitter, log: quietLog });
+  assert.equal(await manager.recoverInterruptedRounds(), 1);
+  assert.deepEqual(await balances(a.id), { main: 5000, bonus: 200 });
+  assert.deepEqual(await balances(b.id), { main: 5000, bonus: 0 });
+  const round = await feeOf(engine.round.id);
+  assert.equal(round.status, 'cancelled');
+  assert.equal(round.cancel_reason, 'server_restart');
+  await assertLedgerConsistent(assert);
+});
+
+test('the draw order is fixed before selection and matches the published commitment', async () => {
+  const a = await createUser(1, { main: 5000 });
+  const b = await createUser(2, { main: 5000 });
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec, { seedFn: () => 'a'.repeat(64) });
+  await engine.start();
+  const published = rec.of('room_state')[0].data.round.seedHash;
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, 2);
+  await engine.run(() => engine.closeSelection());
+  await playToEnd(engine);
+  const fairness = require('../server/game/fairness');
+  const round = await feeOf(engine.round.id);
+  assert.equal(fairness.commitment(round.seed), published);
+  const order = fairness.drawOrder(round.seed, round.id);
+  assert.deepEqual(round.called, order.slice(0, round.called.length));
+});

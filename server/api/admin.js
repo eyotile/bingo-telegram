@@ -151,9 +151,12 @@ function adminRouter({ manager, broadcast }) {
     const params = [];
     let where = '';
     if (q) {
-      params.push(`%${q.replace(/^@/, '')}%`, q.replace(/\D/g, '') || '-', q.toUpperCase());
+      const digits = q.replace(/\D/g, '');
+      // Phones are stored as +2519XXXXXXXX; match what admins type (09…, 9…, +2519…) on the last 9 digits.
+      const phoneDigits = digits.length >= 9 ? digits.slice(-9) : digits;
+      params.push(`%${q.replace(/^@/, '')}%`, phoneDigits || '-', digits || '-', q.toUpperCase());
       where = `WHERE u.first_name ILIKE $1 OR u.username ILIKE $1 OR u.phone LIKE '%' || $2 || '%'
-               OR u.telegram_id::text = $2 OR u.ref_code = $3`;
+               OR u.telegram_id::text = $3 OR u.ref_code = $4`;
     }
     const { rows } = await db.query(
       `SELECT u.*, (SELECT COUNT(*) FROM users r WHERE r.referred_by = u.id) AS invited
