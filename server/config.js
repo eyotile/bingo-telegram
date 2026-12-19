@@ -26,7 +26,8 @@ const config = {
   botToken: process.env.BOT_TOKEN || '',
   botUsername: (process.env.BOT_USERNAME || '').replace(/^@/, ''),
   // Public https URL of this server (mini app + webhook). Empty = long polling, no web app button.
-  publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
+  // Render sets RENDER_EXTERNAL_URL automatically.
+  publicUrl: (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''),
   webhookSecret: process.env.WEBHOOK_SECRET || '',
   adminTelegramIds: list('ADMIN_TELEGRAM_IDS').map(Number).filter(Number.isFinite),
   supportUsername: (process.env.SUPPORT_USERNAME || '').replace(/^@/, ''),

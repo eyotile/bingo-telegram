@@ -1,0 +1,120 @@
+# Bingo Telegram bot + mini app
+
+A live, multi-room bingo game that runs inside Telegram, with a fair, verifiable draw.
+
+- **Telegram bot**: sign-up with phone number, invite links, balance, deposit and withdraw shortcuts,
+  admin alerts with Approve / Reject buttons, broadcasts. English, Amharic and Afaan Oromo.
+- **Mini app** (`web/`): lobby, cartela picking, live game with called-number audio (the five caller
+  voices from the desktop app), results, wallet, bet history, invites, admin panel at `/#/admin`.
+- **Server** (`server/`): Node.js + Express + Socket.IO + PostgreSQL. The server runs every round, draws the
+  numbers, checks every BINGO and moves all money through an append-only ledger.
+
+## How a round works
+
+1. **Cartela selection** (45 s by default). Players pick up to 4 of the 150 cartelas; the stake is
+   taken immediately (bonus balance first, then main). Tapping again releases the cartela and refunds it.
+2. If fewer than `min_players` players joined, the round is cancelled and **everyone is refunded**.
+3. **Playing.** The server calls a ball every 4 s. Pot = cartelas × stake; the house keeps the room's
+   commission (same commission modes and presets as the desktop app); the rest is the prize.
+4. **Winning lines** are set per room: any row, column, diagonal, and optionally the four corners.
+5. Two room modes:
+   - **Easy**: fully automatic. After each ball the server checks every cartela; everyone who completes
+     a line on the same ball shares the prize equally.
+   - **Strict**: players press BINGO themselves. A claim must come before the next ball (the
+     "last-number rule"); a late or wrong claim **disqualifies** that cartela. Auto-BINGO is optional
+     with 1–2 cartelas and required from 3. After the first valid claim the server waits 2.5 s for
+     other claims on the same ball, then splits the prize.
+6. If all 75 balls are called and nobody wins (strict rooms only), every stake is refunded.
+7. If the server restarts mid-round, that round is cancelled and every stake is refunded on startup.
+
+### Fairness (provably fair draw)
+
+Before selection opens, the server picks a secret random seed and shows players `sha256(seed)`. The
+75-ball order is derived from that seed (`server/game/fairness.js`), so it is fixed before anyone picks
+a cartela. When the round ends the seed is published, and `GET /api/rounds/:id/verify` (and the
+"Verify" link on the result screen) shows that the hash matches and the calls follow from the seed.
+There are no fake players and no way for an admin to choose a winner.
+
+## Money
+
+- Amounts are stored as whole santim (1 Birr = 100). Every balance change writes a ledger row.
+- **Deposits (Telebirr):** the player sends money to the house number shown in the app, then pastes the
+  Telebirr SMS or transaction ID. An SMS-forwarder app on the house phone posts every incoming SMS to
+  `/api/sms/incoming`. When the transaction ID matches, the deposit is approved automatically for the
+  amount in the house's SMS. Otherwise admins get a Telegram alert to approve or reject it by hand.
+- **Withdrawals:** Telebirr, CBE, Abyssinia or Awash. The amount is held when requested; admins send the
+  money and press **Paid**, or **Reject** to return it. Rules (all editable): at least one deposit, at
+  least 3 games played with real money, minimum and maximum amount, one pending request at a time.
+  Bonus balance can be played but not withdrawn.
+- **Invites:** each player has an invite link. When an invited friend's first deposit is approved, the
+  inviter gets a bonus (10 Birr by default) in their bonus wallet.
+- **Agents:** an admin can mark a player as an agent with a commission rate. Agents earn that percentage
+  of the house commission from every game their referred players play.
+
+## Set up
+
+### 1. Create the bot
+1. In Telegram, open @BotFather → `/newbot` → copy the token.
+2. `/setjoingroups` → Disable (the bot is for private chats).
+3. Get your own Telegram user ID (for example from @userinfobot) for `ADMIN_TELEGRAM_IDS`.
+
+### 2. Deploy on Render
+1. Push this folder to a GitHub repository.
+2. In Render: **New → Blueprint**, pick the repository. `render.yaml` creates the web service and the
+   Postgres database, and generates the secrets.
+3. Fill in `BOT_TOKEN`, `ADMIN_TELEGRAM_IDS`, `ADMIN_PASSWORD`, `BRAND_NAME`, and optionally
+   `SUPPORT_USERNAME` and `CHANNEL_USERNAME`.
+4. When it is live, the server sets the bot's webhook, commands and the **Play** menu button by itself
+   (it uses the service URL Render provides). Open your bot and send `/start`.
+
+Use the Starter plan or above and a single instance: free instances sleep, which stops the game and the bot.
+
+### 3. Configure deposits
+1. Open `https://<your-service>/#/admin`, sign in with `ADMIN_PASSWORD` → **Settings**:
+   set the deposit account (Telebirr name and number), minimums and bonuses.
+2. On the Android phone that holds the house Telebirr SIM, install an SMS-forwarder app that can POST to
+   a URL (for example "SMS Forwarder" / "SMS to URL"). Configure:
+   - URL: `https://<your-service>/api/sms/incoming?secret=<SMS_WEBHOOK_SECRET>`
+   - Method POST, JSON body with the sender and text (fields `from`/`sender` and `text`/`message` are accepted)
+   - Only forward messages from Telebirr (sender `127`).
+3. Send a small real payment and check **Admin → Deposits → SMS inbox**. If the amount or transaction
+   number wasn't recognised, adjust `smsAmountPattern` / `smsTxnPattern` in Settings to match Telebirr's
+   exact wording. The default patterns were written without a real Telebirr SMS, so check them first.
+
+### 4. Rooms
+Admin → **Rooms**: stake, Easy/Strict, winning lines, timers, minimum players, cartelas per player,
+commission (preset / fixed % / auto-increase / custom ranges) and on/off. Changes apply from the next round.
+
+## Run locally
+
+```bash
+# PostgreSQL running locally with a "bingo" database
+cp .env.example .env
+npm install
+npm run build              # builds the mini app into web/dist
+node --env-file=.env server/index.js
+```
+
+With `DEV_AUTH=true` you can open `http://localhost:3000/?dev=1001` in a normal browser to play as a test
+player without Telegram (refused when `NODE_ENV=production`). To try it inside Telegram locally, expose
+port 3000 over https with a tunnel and set `PUBLIC_URL`.
+
+## Tests
+
+```bash
+createdb bingo_test        # once
+npm test
+```
+
+39 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
+both modes, disqualification, ties, agent commission, crash recovery, deposits with SMS matching,
+withdrawals, the HTTP API and live Socket.IO play. Each test checks that every wallet balance equals
+the sum of its ledger rows.
+
+## Before you launch
+
+- **Licence:** running real-money bingo in Ethiopia requires a licence from the National Lottery
+  Administration.
+- Have a native speaker review the Amharic and Afaan Oromo texts (`server/bot/texts.js`, `web/src/i18n.js`).
+- Confirm the Telebirr SMS patterns against a real received SMS (see above).
+- Back up the database (Render Postgres has daily backups on paid plans).

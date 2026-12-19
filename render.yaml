@@ -1,0 +1,45 @@
+# Render Blueprint: one web service (API + live game + bot webhook + mini app) and one Postgres.
+# The game keeps live rounds in memory, so run exactly ONE instance. Don't use the free plan:
+# it sleeps when idle, which stops the rooms and the bot.
+services:
+  - type: web
+    name: bingo
+    runtime: node
+    plan: starter
+    numInstances: 1
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bingo-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: SMS_WEBHOOK_SECRET
+        generateValue: true
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_TELEGRAM_IDS
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: BRAND_NAME
+        sync: false
+      - key: SUPPORT_USERNAME
+        sync: false
+      - key: CHANNEL_USERNAME
+        sync: false
+
+databases:
+  - name: bingo-db
+    plan: basic-256mb
+    databaseName: bingo
+    user: bingo
