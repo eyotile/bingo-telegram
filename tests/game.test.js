@@ -176,7 +176,10 @@ test('strict room: a false claim disqualifies the cartela', async () => {
 test('strict room: claiming after the next ball is late and disqualifies', async () => {
   const { a, engine } = await strictSetup();
   await callUntilFresh(engine, 1);
-  await engine.run(() => engine.callNext()); // player missed the moment
+  // The player missed the moment. (Rarely the next ball completes a second line on the same
+  // cartela, which makes a claim on time again; keep calling until it is genuinely late.)
+  const isFresh = () => claimStatus(getCard(1), new Set(engine.round.called), engine.round.called.at(-1), engine.round.patterns).status === 'fresh';
+  do { await engine.run(() => engine.callNext()); } while (isFresh());
   const res = await engine.claim(a, 1);
   assert.equal(res.status, 'disqualified');
   assert.equal(res.reason, 'late');

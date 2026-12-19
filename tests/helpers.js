@@ -23,7 +23,7 @@ async function createUser(telegramId, { main = 0, bonus = 0, phone = '0911000000
   const { rows } = await db.query(
     `INSERT INTO users (telegram_id, first_name, ref_code, phone, main_cents, bonus_cents, referred_by, is_agent, agent_rate_pct)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-    [telegramId, `P${telegramId}`, `R${telegramId}`.slice(0, 12), phone, main, bonus, referredBy, isAgent, agentRate]
+    [telegramId, `P${telegramId}`, `REF${String(telegramId).padStart(4, '0')}`, phone, main, bonus, referredBy, isAgent, agentRate]
   );
   // Opening balances go through the ledger too, so balance == SUM(ledger) holds for every user.
   if (main) await db.query(`INSERT INTO ledger (user_id, wallet, amount_cents, balance_after, kind) VALUES ($1, 'main', $2, $2, 'opening')`, [rows[0].id, main]);

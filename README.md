@@ -106,9 +106,9 @@ createdb bingo_test        # once
 npm test
 ```
 
-39 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
+43 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
 both modes, disqualification, ties, agent commission, crash recovery, deposits with SMS matching,
-withdrawals, the HTTP API and live Socket.IO play. Each test checks that every wallet balance equals
+withdrawals, the bot handlers, the HTTP API and live Socket.IO play. Each test checks that every wallet balance equals
 the sum of its ledger rows.
 
 ## Before you launch
