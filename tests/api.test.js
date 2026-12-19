@@ -140,7 +140,7 @@ test('live play over Socket.IO: join, select, deselect, balance push, bad token 
 
   await emit(socket, 'deselect_card', { roomId: 2, cardId: 42 });
   await new Promise(r => setTimeout(r, 200));
-  assert.ok(balances.length >= 2);
+  assert.ok(balances.length >= 1, "balance pushed (quick changes are combined into one update)");
   assert.equal(balances.at(-1).mainCents, 10000);
 
   const rooms = await api('GET', '/api/rooms');

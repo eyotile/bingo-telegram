@@ -131,7 +131,7 @@ test('Telebirr SMS parsing (sample wording, confirm against a real SMS)', () => 
   const sms = 'Dear Customer, You have received ETB 1,250.00 from Abebe Kebede(2519****1234) on 19/12/2026 18:20:11. ' +
     'Your transaction number is CLJ7ABC12X. Your current E-Money Account balance is ETB 5,000.00.';
   const parsed = parseTelebirrSms(sms, DEFAULTS);
-  assert.deepEqual(parsed, { received: true, amountCents: 125000, txnId: 'CLJ7ABC12X' });
+  assert.deepEqual(parsed, { received: true, amountCents: 125000, txnId: 'CLJ7ABC12X', payerDigits: '1234' });
 
   const sent = 'You have transferred ETB 50.00 to Kebede. Your transaction number is CLJ7ABC99Z.';
   assert.equal(parseTelebirrSms(sent, DEFAULTS).received, false);

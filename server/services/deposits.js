@@ -6,8 +6,9 @@
  * Players send money to the house Telebirr number, then submit the amount and the Telebirr
  * transaction ID (or paste the whole SMS they got). An SMS-forwarder app on the house phone posts
  * every incoming Telebirr SMS to /api/sms/incoming. When a player's transaction ID matches an SMS
- * the house phone actually received, the deposit is approved automatically for the SMS amount.
- * Anything that doesn't match stays pending for an admin.
+ * the house phone actually received, and the SMS says it was paid from a number ending like the player's
+ * own phone, the deposit is approved automatically for the SMS amount. Anything else stays pending for an
+ * admin, so someone who learns another player's transaction ID can't claim that money.
  */
 
 const db = require('../db');
@@ -17,18 +18,25 @@ const { parseTelebirrSms, extractTxnId } = require('../sms');
 const notify = require('../notify');
 
 class DepositError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  constructor(code, message, params) { super(message); this.code = code; this.params = params; }
 }
+
+const digitsOf = value => String(value || '').replace(/\D/g, '');
 
 const birr = cents => (cents / 100).toFixed(2);
 
 async function submitDeposit(user, { amountCents, text, method = 'telebirr' }) {
   const settings = await getSettings();
   if (!Number.isSafeInteger(amountCents) || amountCents < settings.minDepositCents) {
-    throw new DepositError('AMOUNT', `Minimum deposit is ${birr(settings.minDepositCents)} Birr.`);
+    throw new DepositError('AMOUNT_MIN', `Minimum deposit is ${birr(settings.minDepositCents)} Birr.`, { min: birr(settings.minDepositCents) });
   }
   const txnId = extractTxnId(text, settings);
   if (!txnId) throw new DepositError('NO_TXN', 'Paste the Telebirr SMS or the transaction ID.');
+  const { rows: [{ pending }] } = await db.query(
+    `SELECT COUNT(*)::int AS pending FROM deposits WHERE user_id = $1 AND status = 'pending'`, [user.id]);
+  if (pending >= settings.maxPendingDeposits) {
+    throw new DepositError('TOO_MANY_PENDING', `You already have ${pending} deposits waiting. Wait until they are checked.`, { max: settings.maxPendingDeposits });
+  }
 
   let deposit;
   try {
@@ -39,12 +47,16 @@ async function submitDeposit(user, { amountCents, text, method = 'telebirr' }) {
     );
     deposit = rows[0];
   } catch (error) {
-    if (error.code === '23505') throw new DepositError('DUPLICATE', 'This transaction ID was already submitted.');
+    if (error.code === '23505') {
+      await alertDuplicate(user, txnId, amountCents);
+      throw new DepositError('DUPLICATE', 'This transaction ID was already submitted.');
+    }
     throw error;
   }
 
-  const matched = await tryMatchDeposit(deposit.id);
-  if (matched) return matched;
+  const outcome = await tryMatchDeposit(deposit.id);
+  if (outcome && outcome.deposit) return outcome.deposit;
+  if (outcome && outcome.held) return deposit;   // admins were told why it needs a check
   notify.toAdmins(
     `🟡 Deposit #${deposit.id} waiting\n${displayName(user)} · ${birr(amountCents)} Birr · ${txnId}\n` +
       'No matching SMS yet. It will approve itself when the SMS arrives, or approve it here.',
@@ -53,12 +65,44 @@ async function submitDeposit(user, { amountCents, text, method = 'telebirr' }) {
   return deposit;
 }
 
-/** Approves a pending deposit if an unclaimed SMS with the same transaction ID exists. */
+/** Someone submitted a transaction ID that another deposit already uses: one of them may not have paid. */
+async function alertDuplicate(user, txnId, amountCents) {
+  const { rows: [other] } = await db.query(
+    `SELECT d.id, d.status, d.user_id, u.first_name, u.username, u.phone
+       FROM deposits d JOIN users u ON u.id = d.user_id WHERE d.txn_id = $1`, [txnId]);
+  if (!other || other.user_id === user.id) return;
+  notify.toAdmins(
+    `⚠️ Transaction ID ${txnId} submitted twice\n` +
+      `Now: ${displayName(user)} · ${birr(amountCents)} Birr\n` +
+      `First: deposit #${other.id} (${other.status}) by ${displayName(other)}\n` +
+      'Check who really paid (the SMS shows the payer number). If it is the second player, reject the first ' +
+      'deposit and give the second player a manual deposit.'
+  );
+}
+
+/** Why an SMS match must not be approved automatically, or null if it can be. */
+function holdReason(row) {
+  const payer = row.payer_digits;
+  if (!payer) return 'The SMS shows no payer phone number, so the payer cannot be checked. Check the SMS payer pattern in Settings.';
+  const phone = digitsOf(row.phone);
+  if (!phone || !phone.endsWith(payer)) {
+    return `Paid from a number ending ${payer}, but the player's phone ends ${phone ? phone.slice(-4) : '(no phone)'}.`;
+  }
+  return null;
+}
+
+/**
+ * Approves a pending deposit if an unclaimed SMS with the same transaction ID exists and was paid from
+ * the player's own number. Returns { deposit } when approved, { held: reason } when it needs an admin,
+ * or null when there is no SMS yet.
+ */
 async function tryMatchDeposit(depositId) {
-  const result = await db.tx(async client => {
+  const settings = await getSettings();
+  const outcome = await db.tx(async client => {
     const { rows } = await client.query(
-      `SELECT d.*, s.id AS sms_id, s.amount_cents AS sms_amount
+      `SELECT d.*, s.id AS sms_id, s.amount_cents AS sms_amount, s.payer_digits, u.phone
          FROM deposits d
+         JOIN users u ON u.id = d.user_id
          JOIN incoming_sms s ON s.txn_id = d.txn_id AND s.matched_deposit_id IS NULL
         WHERE d.id = $1 AND d.status = 'pending'
         FOR UPDATE OF d, s`,
@@ -66,13 +110,29 @@ async function tryMatchDeposit(depositId) {
     );
     if (!rows.length || !rows[0].sms_amount) return null;
     const row = rows[0];
-    const note = row.sms_amount !== row.claimed_cents
+    const amountNote = row.sms_amount !== row.claimed_cents
       ? `Player entered ${birr(row.claimed_cents)}, SMS says ${birr(row.sms_amount)}` : null;
+    const hold = settings.smsRequirePayerMatch ? holdReason(row) : null;
+    if (hold) {
+      const note = [hold, amountNote].filter(Boolean).join(' ');
+      await client.query('UPDATE deposits SET note = $2 WHERE id = $1', [row.id, note]);
+      return { held: note, row };
+    }
     await client.query('UPDATE incoming_sms SET matched_deposit_id = $2 WHERE id = $1', [row.sms_id, row.id]);
-    return approveInTx(client, row.id, row.sms_amount, 'sms', 'sms', note);
+    return { approved: await approveInTx(client, row.id, row.sms_amount, 'sms', 'sms', amountNote) };
   });
-  if (result) await afterApproval(result);
-  return result ? result.deposit : null;
+  if (!outcome) return null;
+  if (outcome.approved) {
+    await afterApproval(outcome.approved);
+    return { deposit: outcome.approved.deposit };
+  }
+  const { row, held } = outcome;
+  const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1', [row.user_id]);
+  notify.toAdmins(
+    `🟠 Deposit #${row.id} needs a check\n${displayName(user)} · ${birr(row.sms_amount)} Birr (SMS) · ${row.txn_id}\n${held}`,
+    [[{ text: `✅ Approve ${birr(row.sms_amount)}`, data: `dep:ok:${row.id}` }, { text: '❌ Reject', data: `dep:no:${row.id}` }]]
+  );
+  return { held };
 }
 
 async function approveInTx(client, depositId, amountCents, source, reviewer, note = null) {
@@ -95,7 +155,7 @@ async function approveInTx(client, depositId, amountCents, source, reviewer, not
 /** On a player's first approved deposit, their inviter (if not an agent) gets the referral bonus. */
 async function payReferralBonus(client, deposit) {
   const { rows } = await client.query(
-    `SELECT u.referred_by, r.telegram_id AS referrer_telegram_id, r.is_agent,
+    `SELECT u.referred_by, r.telegram_id AS referrer_telegram_id, r.language AS referrer_language, r.is_agent,
             (SELECT COUNT(*) FROM deposits WHERE user_id = u.id AND status = 'approved') AS approved
        FROM users u LEFT JOIN users r ON r.id = u.referred_by
       WHERE u.id = $1`,
@@ -109,13 +169,13 @@ async function payReferralBonus(client, deposit) {
     userId: row.referred_by, wallet: 'bonus', amountCents: referralBonusCents,
     kind: 'referral_bonus', refType: 'deposit', refId: deposit.id
   });
-  return { userId: row.referred_by, telegramId: row.referrer_telegram_id, amountCents: referralBonusCents };
+  return { userId: row.referred_by, telegramId: row.referrer_telegram_id, language: row.referrer_language, amountCents: referralBonusCents };
 }
 
 async function afterApproval({ deposit, user, referral }) {
-  notify.toUser(user.telegram_id, `✅ Deposit approved: ${birr(deposit.amount_cents)} Birr.\nBalance: ${birr(user.main_cents + user.bonus_cents)} Birr`);
+  notify.toUser(user.telegram_id, notify.playerTexts(user.language).depositApproved(birr(deposit.amount_cents), birr(user.main_cents + user.bonus_cents)));
   if (referral) {
-    notify.toUser(referral.telegramId, `🎁 Your friend made their first deposit. ${birr(referral.amountCents)} Birr was added to your bonus wallet.`);
+    notify.toUser(referral.telegramId, notify.playerTexts(referral.language).referralPaid(birr(referral.amountCents)));
   }
   if (deposit.source === 'sms') {
     notify.toAdmins(`🟢 Deposit #${deposit.id} auto-approved from SMS: ${displayName(user)} · ${birr(deposit.amount_cents)} Birr · ${deposit.txn_id}`);
@@ -146,8 +206,8 @@ async function rejectDeposit(depositId, { reviewer, note }) {
     [depositId, reviewer, note || null]
   );
   if (!rows.length) throw new DepositError('NOT_PENDING', 'This deposit is no longer pending.');
-  const user = (await db.query('SELECT telegram_id FROM users WHERE id = $1', [rows[0].user_id])).rows[0];
-  notify.toUser(user.telegram_id, `❌ Deposit ${rows[0].txn_id} was not approved.${note ? `\n${note}` : ''}\nContact support if you think this is a mistake.`);
+  const user = (await db.query('SELECT telegram_id, language FROM users WHERE id = $1', [rows[0].user_id])).rows[0];
+  notify.toUser(user.telegram_id, notify.playerTexts(user.language).depositRejected(rows[0].txn_id || `#${rows[0].id}`) + (note ? `\n${note}` : ''));
   return rows[0];
 }
 
@@ -180,15 +240,19 @@ async function receiveSms({ sender, body }) {
     return { stored: true, matched: false, reason: 'not_a_payment' };
   }
   const { rows } = await db.query(
-    `INSERT INTO incoming_sms (sender, body, txn_id, amount_cents) VALUES ($1, $2, $3, $4)
+    `INSERT INTO incoming_sms (sender, body, txn_id, amount_cents, payer_digits) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (txn_id) DO NOTHING RETURNING id`,
-    [from, String(body).slice(0, 2000), parsed.txnId, parsed.amountCents]
+    [from, String(body).slice(0, 2000), parsed.txnId, parsed.amountCents, parsed.payerDigits]
   );
   if (!rows.length) return { stored: false, reason: 'duplicate' };
   const pending = await db.query(`SELECT id FROM deposits WHERE txn_id = $1 AND status = 'pending'`, [parsed.txnId]);
   if (!pending.rows.length) return { stored: true, matched: false, txnId: parsed.txnId };
-  const deposit = await tryMatchDeposit(pending.rows[0].id);
-  return { stored: true, matched: Boolean(deposit), txnId: parsed.txnId, depositId: deposit ? deposit.id : null };
+  const outcome = await tryMatchDeposit(pending.rows[0].id);
+  const deposit = outcome && outcome.deposit;
+  return {
+    stored: true, matched: Boolean(deposit), held: Boolean(outcome && outcome.held),
+    txnId: parsed.txnId, depositId: deposit ? deposit.id : null
+  };
 }
 
 function displayName(user) {

@@ -8,9 +8,10 @@ const fairness = require('./fairness');
 const { calculateCommissionPercent } = require('./commission');
 
 class GameError extends Error {
-  constructor(code, message) {
+  constructor(code, message, params) {
     super(message || code);
     this.code = code;
+    this.params = params;
   }
 }
 
@@ -362,7 +363,7 @@ class RoomEngine {
       }
       const mine = [...round.cards.values()].filter(c => c.userId === user.id).length;
       if (mine >= this.room.max_cards_per_user) {
-        throw new GameError('MAX_CARDS', `You can pick up to ${this.room.max_cards_per_user} cartelas.`);
+        throw new GameError('MAX_CARDS', `You can pick up to ${this.room.max_cards_per_user} cartelas.`, { max: this.room.max_cards_per_user });
       }
       const autoClaim = this.autoFor(round, user.id, mine + 1);
       const entry = await db.tx(async client => {
@@ -414,7 +415,7 @@ class RoomEngine {
       if (round.mode === 'easy') return this.myState(user.id); // always automatic
       const count = [...round.cards.values()].filter(c => c.userId === user.id).length;
       if (!enabled && count >= this.room.auto_required_from) {
-        throw new GameError('AUTO_REQUIRED', `Auto-BINGO is required with ${this.room.auto_required_from} or more cartelas.`);
+        throw new GameError('AUTO_REQUIRED', `Auto-BINGO is required with ${this.room.auto_required_from} or more cartelas.`, { n: this.room.auto_required_from });
       }
       round.autoByUser.set(user.id, Boolean(enabled));
       await db.query('UPDATE bets SET auto_claim = $3 WHERE round_id = $1 AND user_id = $2', [round.id, user.id, Boolean(enabled)]);

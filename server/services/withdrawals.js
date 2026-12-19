@@ -7,7 +7,7 @@ const notify = require('../notify');
 const { displayName } = require('./deposits');
 
 class WithdrawalError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  constructor(code, message, params) { super(message); this.code = code; this.params = params; }
 }
 
 const birr = cents => (cents / 100).toFixed(2);
@@ -20,10 +20,10 @@ async function requestWithdrawal(user, { amountCents, method, account, accountNa
   const settings = await getSettings();
   if (!settings.withdrawMethods.includes(method)) throw new WithdrawalError('METHOD', 'Choose a payment method.');
   if (!Number.isSafeInteger(amountCents) || amountCents < settings.minWithdrawCents) {
-    throw new WithdrawalError('AMOUNT', `Minimum withdrawal is ${birr(settings.minWithdrawCents)} Birr.`);
+    throw new WithdrawalError('AMOUNT_MIN', `Minimum withdrawal is ${birr(settings.minWithdrawCents)} Birr.`, { min: birr(settings.minWithdrawCents) });
   }
   if (amountCents > settings.maxWithdrawCents) {
-    throw new WithdrawalError('AMOUNT', `Maximum withdrawal is ${birr(settings.maxWithdrawCents)} Birr.`);
+    throw new WithdrawalError('AMOUNT_MAX', `Maximum withdrawal is ${birr(settings.maxWithdrawCents)} Birr.`, { max: birr(settings.maxWithdrawCents) });
   }
   const cleanAccount = String(account || '').trim();
   if (!/^[0-9+ ]{6,20}$/.test(cleanAccount)) throw new WithdrawalError('ACCOUNT', 'Enter a valid phone or account number.');
@@ -44,7 +44,7 @@ async function requestWithdrawal(user, { amountCents, method, account, accountNa
       throw new WithdrawalError('NO_DEPOSIT', 'Make a deposit before your first withdrawal.');
     }
     if (Number(check.games) < settings.minGamesBeforeWithdraw) {
-      throw new WithdrawalError('GAMES', `Play at least ${settings.minGamesBeforeWithdraw} games before withdrawing (you have ${check.games}).`);
+      throw new WithdrawalError('GAMES', `Play at least ${settings.minGamesBeforeWithdraw} games before withdrawing (you have ${check.games}).`, { min: settings.minGamesBeforeWithdraw, games: Number(check.games) });
     }
     const { rows } = await client.query(
       `INSERT INTO withdrawals (user_id, amount_cents, method, account, account_name)
@@ -80,8 +80,8 @@ async function markPaid(withdrawalId, { reviewer, note }) {
     [withdrawalId, reviewer, note || null]
   );
   if (!rows.length) throw new WithdrawalError('NOT_PENDING', 'This withdrawal is no longer pending.');
-  const user = (await db.query('SELECT telegram_id FROM users WHERE id = $1', [rows[0].user_id])).rows[0];
-  notify.toUser(user.telegram_id, `✅ Withdrawal sent: ${birr(rows[0].amount_cents)} Birr to ${rows[0].method.toUpperCase()} ${rows[0].account}.`);
+  const user = (await db.query('SELECT telegram_id, language FROM users WHERE id = $1', [rows[0].user_id])).rows[0];
+  notify.toUser(user.telegram_id, notify.playerTexts(user.language).withdrawalSent(birr(rows[0].amount_cents), rows[0].method.toUpperCase(), rows[0].account));
   return rows[0];
 }
 
@@ -99,8 +99,8 @@ async function rejectWithdrawal(withdrawalId, { reviewer, note }) {
     });
     return rows[0];
   });
-  const user = (await db.query('SELECT telegram_id FROM users WHERE id = $1', [withdrawal.user_id])).rows[0];
-  notify.toUser(user.telegram_id, `↩️ Withdrawal of ${birr(withdrawal.amount_cents)} Birr was declined and returned to your balance.${note ? `\n${note}` : ''}`);
+  const user = (await db.query('SELECT telegram_id, language FROM users WHERE id = $1', [withdrawal.user_id])).rows[0];
+  notify.toUser(user.telegram_id, notify.playerTexts(user.language).withdrawalDeclined(birr(withdrawal.amount_cents)) + (note ? `\n${note}` : ''));
   return withdrawal;
 }
 

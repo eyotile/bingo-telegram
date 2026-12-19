@@ -108,6 +108,12 @@ one has refunded its open rounds and stopped, then takes over (a few seconds wit
    number wasn't recognised, adjust `smsAmountPattern` / `smsTxnPattern` in Settings to match Telebirr's
    exact wording. The default patterns were written without a real Telebirr SMS, so check them first.
 
+**Who gets the money from an SMS.** A deposit is approved automatically only if the SMS was paid from a
+number ending like the player's own phone (Telebirr prints the payer as `(2519****1234)`). Otherwise it waits
+for a cashier with the reason, for example when someone else's transaction ID was entered. If a transaction ID
+is submitted twice, the cashiers are warned. A family member paying for a player is approved by hand. Check
+the payer pattern against a real SMS too; you can turn the check off in Settings (not recommended).
+
 ### 4. Rooms
 Admin → **Rooms**: stake, Easy/Strict, winning lines, timers, minimum players, cartelas per player,
 commission (preset / fixed % / auto-increase / custom ranges) and on/off. Changes apply from the next round.
@@ -133,9 +139,10 @@ createdb bingo_test        # once
 npm test
 ```
 
-52 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
+59 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
 both modes, disqualification, ties, agent commission, crash recovery, deposits with SMS matching,
-withdrawals, the bot handlers, the HTTP API, live Socket.IO play, staff roles, the money check, deploy overlap, database outages and the admin lockout. Each test checks that every wallet balance equals
+withdrawals, the bot handlers, the HTTP API, live Socket.IO play, staff roles, the money check, deploy overlap, database outages, the admin lockout, rate limits, deposit
+protection and that every error has a translation in all three languages. Each test checks that every wallet balance equals
 the sum of its ledger rows.
 
 ## Before you launch

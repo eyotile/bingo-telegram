@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, serverNow, syncClock } from '../api';
 import { emitAck, useApp, useToast } from '../store';
+import { errorText } from '../i18n';
 import { CARDS, CARD_IDS, LETTERS, letterFor } from '../cards';
 import { birr, seconds } from '../format';
 import { useNow } from '../hooks';
@@ -88,7 +89,7 @@ export default function Room() {
     const join = async () => {
       const reply = await emitAck(socket, 'join_room', { roomId });
       if (reply.ok) dispatch({ type: 'JOINED', state: reply.state, mine: reply.mine });
-      else dispatch({ type: 'ERROR', error: reply.error || t('room.notFound') });
+      else dispatch({ type: 'ERROR', error: reply.code === 'NO_ROOM' ? t('room.notFound') : errorText(t, reply) });
     };
     const mineRoom = handler => data => { if (data && data.roomId === roomId) handler(data); };
     const onState = mineRoom(state => dispatch({ type: 'ROOM_STATE', state }));
@@ -139,19 +140,19 @@ export default function Room() {
     haptic('light');
     const reply = await emitAck(socket, mine ? 'deselect_card' : 'select_card', { roomId, cardId });
     if (reply.ok) dispatch({ type: 'MINE', mine: reply.mine });
-    else { haptic('error'); toast(reply.error, 'error'); }
-  }, [s.mine, socket, roomId, toast]);
+    else { haptic('error'); toast(errorText(t, reply), 'error'); }
+  }, [s.mine, socket, roomId, toast, t]);
 
   const setAuto = useCallback(async enabled => {
     const reply = await emitAck(socket, 'set_auto', { roomId, enabled });
     if (reply.ok) dispatch({ type: 'MINE', mine: reply.mine });
-    else toast(reply.error, 'error');
-  }, [socket, roomId, toast]);
+    else toast(errorText(t, reply), 'error');
+  }, [socket, roomId, toast, t]);
 
   const claim = useCallback(async cardId => {
     haptic('heavy');
     const reply = await emitAck(socket, 'claim', { roomId, cardId });
-    if (!reply.ok) return toast(reply.error, 'error');
+    if (!reply.ok) return toast(errorText(t, reply), 'error');
     const r = reply.result;
     if (r.status === 'accepted') { haptic('success'); toast(t('room.claimAccepted'), 'success'); }
     else if (r.status === 'disqualified') {
@@ -303,7 +304,7 @@ function GameView({ state, mine, t, onClaim, onAuto }) {
       {windowOpen && <div className="claim-banner">🎉 {t('room.claimWindow')}</div>}
 
       <div className="game-body">
-        <div className="board" aria-label="Called numbers">
+        <div className="board" aria-label={t('room.calledNumbers')}>
           {LETTERS.map((letter, col) => (
             <div key={letter} className="board-col">
               <div className={`board-head head-${col}`}>{letter}</div>

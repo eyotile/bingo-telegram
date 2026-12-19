@@ -23,7 +23,15 @@ function safe(fn) {
     .catch(error => console.error('[notify]', error.message));
 }
 
+/** Player-facing bot texts in the player's language (from users.language). */
+function playerTexts(language) {
+  const { texts } = require('./bot/texts');
+  const { config } = require('./config');
+  return texts(language, config.brandName);
+}
+
 module.exports = {
+  playerTexts,
   notify,
   install,
   toUser: safe((...a) => notify.user(...a)),

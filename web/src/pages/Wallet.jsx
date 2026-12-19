@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useApp, useToast } from '../store';
+import { errorText } from '../i18n';
 import { birr, dateTime } from '../format';
 import { copyText, haptic } from '../telegram';
 import AmountInput from '../components/AmountInput';
@@ -79,7 +80,7 @@ function DepositForm() {
       refreshMe().catch(() => {});
     } catch (error) {
       haptic('error');
-      setMessage({ type: 'error', text: error.message });
+      setMessage({ type: 'error', text: errorText(t, error) });
     } finally {
       setBusy(false);
     }
@@ -145,7 +146,7 @@ function WithdrawForm() {
       refreshMe().catch(() => {});
     } catch (error) {
       haptic('error');
-      setMessage({ type: 'error', text: error.message });
+      setMessage({ type: 'error', text: errorText(t, error) });
     } finally {
       setBusy(false);
     }

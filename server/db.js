@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { EventEmitter } = require('events');
 const path = require('path');
 const { Pool, types } = require('pg');
 const { config } = require('./config');
@@ -9,6 +10,10 @@ const { config } = require('./config');
 types.setTypeParser(20, value => Number(value));
 
 let pool = null;
+
+// Emits 'balances' with the user ids whose wallets a transaction changed, right after it commits.
+const balanceEvents = new EventEmitter();
+balanceEvents.setMaxListeners(50);
 
 /** Connection settings, also used for the game loop's own lock connection. */
 function clientConfig() {
@@ -37,15 +42,19 @@ function query(text, params) {
 /** Runs fn(client) inside a transaction. Rolls back on any thrown error. */
 async function tx(fn) {
   const client = await getPool().connect();
+  const changed = new Set();
+  client.changedUsers = changed;          // wallet.move records every user whose balance it touches
   try {
     await client.query('BEGIN');
     const result = await fn(client);
     await client.query('COMMIT');
+    if (changed.size) balanceEvents.emit('balances', [...changed]);
     return result;
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch { /* connection already broken */ }
     throw error;
   } finally {
+    client.changedUsers = null;
     client.release();
   }
 }
@@ -74,4 +83,4 @@ async function close() {
   }
 }
 
-module.exports = { getPool, clientConfig, query, tx, migrate, close };
+module.exports = { getPool, clientConfig, query, tx, migrate, close, balanceEvents };

@@ -24,6 +24,7 @@ async function move(client, { userId, wallet, amountCents, kind, refType = null,
     [userId, amountCents]
   );
   if (!rows.length) throw new WalletError('INSUFFICIENT_FUNDS', 'Not enough balance.');
+  if (client.changedUsers) client.changedUsers.add(userId);
   await client.query(
     `INSERT INTO ledger (user_id, wallet, amount_cents, balance_after, kind, ref_type, ref_id, note)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,

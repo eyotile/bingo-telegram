@@ -29,7 +29,7 @@ test('deposit submitted first, approved automatically when the SMS arrives', asy
   const r = await deposits.receiveSms({ sender: '127', body: sms('100.00', 'CLJ7ABC12X') });
   assert.equal(r.matched, true);
   assert.equal((await balances(u.id)).main, 10000);
-  assert.ok(sent.some(m => m.to === 1 && m.text.includes('approved')));
+  assert.ok(sent.some(m => m.to === 1 && m.text.startsWith('✅') && m.text.includes('100.00')), 'player told, in their language');
   await assertLedgerConsistent(assert);
 });
 
@@ -66,7 +66,7 @@ test('SMS from an unknown sender or a non-payment SMS approves nothing', async (
 
 test('deposit validation: minimum and missing transaction ID', async () => {
   const u = await createUser(1);
-  await assert.rejects(deposits.submitDeposit(u, { amountCents: 500, text: 'CLJ7ABC12X' }), { code: 'AMOUNT' });
+  await assert.rejects(deposits.submitDeposit(u, { amountCents: 500, text: 'CLJ7ABC12X' }), { code: 'AMOUNT_MIN' });
   await assert.rejects(deposits.submitDeposit(u, { amountCents: 10000, text: 'sent it' }), { code: 'NO_TXN' });
 });
 
@@ -119,7 +119,7 @@ test('withdrawal rules: deposit first, minimum games, minimum amount, one at a t
   await playedGames(u, 3, 500);
   await assert.rejects(withdrawals.requestWithdrawal(u, req), { code: 'GAMES' });
   await playedGames(u, 3);
-  await assert.rejects(withdrawals.requestWithdrawal(u, { ...req, amountCents: 100 }), { code: 'AMOUNT' });
+  await assert.rejects(withdrawals.requestWithdrawal(u, { ...req, amountCents: 100 }), { code: 'AMOUNT_MIN' });
   await assert.rejects(withdrawals.requestWithdrawal(u, { ...req, method: 'paypal' }), { code: 'METHOD' });
   await assert.rejects(withdrawals.requestWithdrawal(u, { ...req, account: 'abc' }), { code: 'ACCOUNT' });
   await assert.rejects(withdrawals.requestWithdrawal(u, { ...req, amountCents: 500000 }), { code: 'FUNDS' });

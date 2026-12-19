@@ -5,11 +5,11 @@ import { tg } from '../telegram';
 import { IconPlus } from './Icons';
 
 export function Avatar({ size = 'md' }) {
-  const { me } = useApp();
+  const { me, t } = useApp();
   const photo = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url;
   const initial = (me.user.firstName || '?').slice(0, 1).toUpperCase();
   return (
-    <Link to="/profile" className={`avatar avatar-${size}`} aria-label="Profile">
+    <Link to="/profile" className={`avatar avatar-${size}`} aria-label={t('nav.invite')}>
       {photo ? <img src={photo} alt="" referrerPolicy="no-referrer" /> : initial}
     </Link>
   );

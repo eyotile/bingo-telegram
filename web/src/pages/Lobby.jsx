@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, serverNow, syncClock } from '../api';
 import { useApp } from '../store';
+import { errorText } from '../i18n';
 import { birr, clock } from '../format';
 import { useNow } from '../hooks';
 import Modal from '../components/Modal';
@@ -32,7 +33,7 @@ export default function Lobby() {
         setRooms(data.rooms);
         setError('');
       } catch (e) {
-        if (alive) setError(e.message);
+        if (alive) setError(errorText(t, e));
       }
     };
     load();

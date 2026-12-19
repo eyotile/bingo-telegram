@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../store';
+import { errorText } from '../i18n';
 import { birr, dateTime } from '../format';
 
 export default function History() {
@@ -13,7 +14,7 @@ export default function History() {
   useEffect(() => { refreshMe().catch(() => {}); }, [refreshMe]);
   useEffect(() => {
     setBets(null);
-    api.get(`/api/me/bets?page=${page}`).then(d => setBets(d.bets)).catch(e => { setError(e.message); setBets([]); });
+    api.get(`/api/me/bets?page=${page}`).then(d => setBets(d.bets)).catch(e => { setError(errorText(t, e)); setBets([]); });
   }, [page]);
 
   const { games, wins, betCents, wonCents } = me.stats;

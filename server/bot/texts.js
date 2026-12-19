@@ -3,6 +3,11 @@
 // Bot messages. Amharic and Afaan Oromo should be reviewed by a native speaker before launch.
 const TEXTS = {
   en: {
+    depositApproved: (amount, balance) => `✅ Deposit approved: ${amount} Birr.\nBalance: ${balance} Birr`,
+    depositRejected: txn => `❌ Deposit ${txn} was not approved.\nContact support if you think this is a mistake.`,
+    referralPaid: amount => `🎁 Your friend made their first deposit. ${amount} Birr was added to your bonus wallet.`,
+    withdrawalSent: (amount, method, account) => `✅ Withdrawal sent: ${amount} Birr to ${method} ${account}.`,
+    withdrawalDeclined: amount => `↩️ Your withdrawal of ${amount} Birr was declined and the money is back in your balance.`,
     welcome: name => `👋 Welcome to {brand}, ${name}!\n\nPlay live Bingo with real players. Every draw is fair and can be checked after the game.`,
     sharePhone: 'To create your account, please share your phone number with the button below.',
     sharePhoneButton: '📱 Share phone number',
@@ -26,6 +31,11 @@ const TEXTS = {
     help: 'Commands:\n/play — open the game\n/balance — your balance\n/deposit — add money\n/withdraw — cash out\n/invite — invite friends\n/language — change language'
   },
   am: {
+    depositApproved: (amount, balance) => `✅ ገንዘብዎ ገብቷል፦ ${amount} ብር።\nቀሪ ሂሳብ፦ ${balance} ብር`,
+    depositRejected: txn => `❌ የገንዘብ ማስገቢያ ${txn} አልጸደቀም።\nስህተት ነው ብለው ካሰቡ ድጋፍ ያግኙ።`,
+    referralPaid: amount => `🎁 የጋበዙት ጓደኛ የመጀመሪያ ገንዘቡን አስገብቷል። ${amount} ብር በቦነስ ሂሳብዎ ላይ ተጨምሯል።`,
+    withdrawalSent: (amount, method, account) => `✅ ${amount} ብር ወደ ${method} ${account} ተልኳል።`,
+    withdrawalDeclined: amount => `↩️ የ${amount} ብር የማውጣት ጥያቄዎ አልተፈቀደም፤ ገንዘቡ ወደ ሂሳብዎ ተመልሷል።`,
     welcome: name => `👋 እንኳን ወደ {brand} በደህና መጡ፣ ${name}!\n\nከእውነተኛ ተጫዋቾች ጋር የቀጥታ ቢንጎ ይጫወቱ። እያንዳንዱ እጣ ፍትሃዊ ነው፤ ከጨዋታው በኋላ ማረጋገጥ ይቻላል።`,
     sharePhone: 'አካውንት ለመክፈት ከታች ባለው ቁልፍ ስልክ ቁጥርዎን ያጋሩ።',
     sharePhoneButton: '📱 ስልክ ቁጥር ያጋሩ',
@@ -49,6 +59,11 @@ const TEXTS = {
     help: 'ትዕዛዞች፦\n/play — ጨዋታውን ክፈት\n/balance — ቀሪ ሂሳብ\n/deposit — ገንዘብ አስገባ\n/withdraw — ገንዘብ አውጣ\n/invite — ጓደኛ ጋብዝ\n/language — ቋንቋ ቀይር'
   },
   om: {
+    depositApproved: (amount, balance) => `✅ Maallaqni galchitan mirkanaa’eera: ${amount} Birr.\nHaftee: ${balance} Birr`,
+    depositRejected: txn => `❌ Galchiin ${txn} hin mirkanoofne.\nDogoggora yoo ta’e gargaarsa quunnamaa.`,
+    referralPaid: amount => `🎁 Hiriyaan keessan yeroo jalqabaaf maallaqa galcheera. ${amount} Birr korojoo boonasii keessanitti dabalameera.`,
+    withdrawalSent: (amount, method, account) => `✅ ${amount} Birr gara ${method} ${account} ergameera.`,
+    withdrawalDeclined: amount => `↩️ Gaaffiin baasii ${amount} Birr hin fudhatamne; maallaqni haftee keessanitti deebi’eera.`,
     welcome: name => `👋 Baga gara {brand} dhuftan, ${name}!\n\nBingoo kallattii taphattoota dhugaa wajjin taphadhaa. Lakkoofsi hundi haqa qaba; tapha booda mirkaneessuun ni danda'ama.`,
     sharePhone: 'Herrega banuuf, qabduu armaan gadii fayyadamuun lakkoofsa bilbilaa keessan qoodaa.',
     sharePhoneButton: '📱 Lakkoofsa bilbilaa qoodi',

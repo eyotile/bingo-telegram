@@ -10,6 +10,7 @@ const helmet = require('helmet');
 const { config } = require('./config');
 const { createRealtime } = require('./realtime');
 const { GameManager } = require('./game/GameManager');
+const { httpLimit } = require('./rateLimit');
 const { playerRouter } = require('./api/player');
 const { adminRouter } = require('./api/admin');
 
@@ -57,6 +58,10 @@ function createApp(options = {}) {
       res.status(503).json({ ok: false, error: 'database unreachable' });
     }
   });
+  // Rate limits. Sign-in is counted by address; everything else by account (and generously by address,
+  // since mobile carriers share one address between many phones).
+  app.use('/api/auth', httpLimit({ perIp: 300 }));
+  app.use('/api', httpLimit({ perAccount: 240, perIp: 1500 }));
   app.use('/api/admin', adminRouter({ manager, broadcast: options.broadcast }));
   app.use('/api', playerRouter({ manager }));
 
@@ -72,8 +77,11 @@ function createApp(options = {}) {
   }
 
   app.use((error, req, res, next) => { // eslint-disable-line no-unused-vars
+    // Malformed or oversized request bodies are the client's fault: answer 400/413 and don't log the body.
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large.', code: 'TOO_LARGE' });
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request.', code: 'BAD_REQUEST' });
     console.error('[http]', error);
-    res.status(500).json({ error: 'Something went wrong.' });
+    res.status(500).json({ error: 'Something went wrong.', code: 'ERROR' });
   });
 
   return { app, server, io: realtime.io, manager, realtime };

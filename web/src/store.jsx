@@ -54,37 +54,66 @@ export function AppProvider({ initialMe, config, children }) {
 
   const updateUser = useCallback(user => setMe(prev => (prev ? { ...prev, user } : prev)), []);
 
+  // Shown as "Reconnecting…" when the live connection has been down for a moment.
+  const [offline, setOffline] = useState(false);
+
   useEffect(() => {
     const s = io({ auth: { token: getToken() }, transports: ['websocket', 'polling'] });
+    let connectedBefore = false;
+    let offlineTimer = null;
     s.on('balance', setBalance);
+    s.on('connect', () => {
+      clearTimeout(offlineTimer);
+      setOffline(false);
+      // Anything may have changed while we were away (a refund after a restart, an approved deposit).
+      if (connectedBefore) refreshMe().catch(() => {});
+      connectedBefore = true;
+    });
+    s.on('disconnect', () => {
+      clearTimeout(offlineTimer);
+      offlineTimer = setTimeout(() => setOffline(true), 2000);
+    });
     setSocket(s);
-    return () => { s.off('balance', setBalance); s.disconnect(); };
-  }, [setBalance]);
+    // Telegram keeps the mini app alive in the background: refresh when the player comes back to it.
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshMe().catch(() => {}); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(offlineTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      s.off('balance', setBalance);
+      s.disconnect();
+    };
+  }, [setBalance, refreshMe]);
 
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
 
   const value = useMemo(
-    () => ({ me, config, t, socket, refreshMe, updateUser, setBalance, language }),
-    [me, config, t, socket, refreshMe, updateUser, setBalance, language]
+    () => ({ me, config, t, socket, refreshMe, updateUser, setBalance, language, offline }),
+    [me, config, t, socket, refreshMe, updateUser, setBalance, language, offline]
   );
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      {offline && <div className="offline-banner" role="status">{t('common.offline')}</div>}
+      {children}
+    </AppContext.Provider>
+  );
 }
 
 /** Emits with an ack and resolves with the server's reply (never rejects). */
 export function emitAck(socket, event, payload, timeoutMs = 8000) {
   return new Promise(resolve => {
-    if (!socket) return resolve({ ok: false, error: 'Not connected.' });
+    if (!socket || !socket.connected) return resolve({ ok: false, code: 'NOT_CONNECTED', error: 'Not connected.' });
     let done = false;
     const timer = setTimeout(() => {
-      if (!done) { done = true; resolve({ ok: false, error: 'Connection is slow. Please try again.' }); }
+      if (!done) { done = true; resolve({ ok: false, code: 'SLOW', error: 'Connection is slow. Please try again.' }); }
     }, timeoutMs);
     socket.emit(event, payload, reply => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      resolve(reply || { ok: false, error: 'No reply.' });
+      resolve(reply || { ok: false, code: 'NO_REPLY', error: 'No reply.' });
     });
   });
 }

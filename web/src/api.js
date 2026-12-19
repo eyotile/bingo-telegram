@@ -30,6 +30,7 @@ export class ApiError extends Error {
     super((body && body.error) || `Request failed (${status})`);
     this.status = status;
     this.code = body && body.code;
+    this.params = body && body.params;
   }
 }
 
@@ -41,7 +42,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, { error: 'No connection. Check your internet and try again.' });
+    throw new ApiError(0, { error: 'No connection. Check your internet and try again.', code: 'NETWORK' });
   }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }

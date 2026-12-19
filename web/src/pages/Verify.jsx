@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../store';
+import { errorText } from '../i18n';
 import { birr } from '../format';
 import { letterFor } from '../cards';
 
@@ -12,7 +13,7 @@ export default function Verify() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.get(`/api/rounds/${Number(roundId)}/verify`).then(setData).catch(e => setError(e.message));
+    api.get(`/api/rounds/${Number(roundId)}/verify`).then(setData).catch(e => setError(errorText(t, e)));
   }, [roundId]);
 
   return (

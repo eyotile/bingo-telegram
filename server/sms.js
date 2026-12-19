@@ -10,10 +10,12 @@ function parseTelebirrSms(text, settings) {
   const txnMatch = body.match(new RegExp(settings.smsTxnPattern, 'i'));
   const received = new RegExp(settings.smsReceivedPattern, 'i').test(body);
   const amountCents = amountMatch ? toCents(amountMatch[1]) : null;
+  const payerMatch = settings.smsPayerPattern ? body.match(new RegExp(settings.smsPayerPattern, 'i')) : null;
   return {
     received,
     amountCents,
-    txnId: txnMatch ? txnMatch[1].toUpperCase() : null
+    txnId: txnMatch ? txnMatch[1].toUpperCase() : null,
+    payerDigits: payerMatch ? payerMatch[1] : null
   };
 }
 

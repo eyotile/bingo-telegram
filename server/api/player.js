@@ -11,6 +11,8 @@ const withdrawals = require('../services/withdrawals');
 const { getSettings } = require('../settings');
 const fairness = require('../game/fairness');
 
+const { httpLimit } = require('../rateLimit');
+
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 /** Converts a birr amount from the client ("50", 50, "50.5") to santim. */
@@ -27,9 +29,9 @@ function page(req) {
 
 async function requireUser(req, res, next) {
   const payload = session.verify(session.bearer(req));
-  if (!payload || !payload.uid) return res.status(401).json({ error: 'Please reopen the app from Telegram.' });
+  if (!payload || !payload.uid) return res.status(401).json({ error: 'Please reopen the app from Telegram.', code: 'REOPEN' });
   const user = await users.getById(payload.uid);
-  if (!user) return res.status(401).json({ error: 'Account not found.' });
+  if (!user) return res.status(401).json({ error: 'Account not found.', code: 'NO_USER' });
   if (user.banned) return res.status(403).json({ error: 'Your account is suspended.', code: 'BANNED' });
   req.user = user;
   next();
@@ -37,13 +39,15 @@ async function requireUser(req, res, next) {
 
 function playerRouter({ manager }) {
   const router = express.Router();
+  // Deposit and withdrawal requests: 6 per player per 10 minutes. Each one alerts the cashiers.
+  const moneyLimit = httpLimit({ windowMs: 10 * 60 * 1000, perAccount: 6, key: req => `u:${req.user.id}` });
 
   router.post('/auth/telegram', wrap(async (req, res) => {
     let verified;
     try {
       verified = verifyInitData(req.body && req.body.initData, config.botToken, config.initDataMaxAgeSeconds);
     } catch (error) {
-      return res.status(401).json({ error: error.message });
+      return res.status(401).json({ error: error.message, code: 'REOPEN' });
     }
     const { user } = await users.upsertTelegramUser(verified.user, verified.startParam);
     res.json({ token: session.sign({ uid: user.id }), user: users.publicUser(user) });
@@ -89,7 +93,7 @@ function playerRouter({ manager }) {
       'SELECT id, room_id, status, seed_hash, seed, called, stake_cents, card_count, pot_cents, fee_cents, prize_cents, created_at, ended_at FROM rounds WHERE id = $1',
       [id]
     );
-    if (!rows.length) return res.status(404).json({ error: 'Round not found.' });
+    if (!rows.length) return res.status(404).json({ error: 'Round not found.', code: 'NO_ROUND_FOUND' });
     const round = rows[0];
     const out = {
       roundId: round.id,
@@ -136,7 +140,7 @@ function playerRouter({ manager }) {
       const user = await users.updatePreferences(req.user.id, { language: req.body.language, voice: req.body.voice });
       res.json({ user: users.publicUser(user) });
     } catch (error) {
-      res.status(400).json({ error: error.message });
+      res.status(400).json({ error: error.message, code: 'BAD_REQUEST' });
     }
   }));
 
@@ -178,19 +182,19 @@ function playerRouter({ manager }) {
     res.json({ friends: rows });
   }));
 
-  router.post('/deposits', wrap(async (req, res) => {
+  router.post('/deposits', moneyLimit, wrap(async (req, res) => {
     try {
       const deposit = await deposits.submitDeposit(req.user, {
         amountCents: toCents(req.body.amount), text: req.body.text, method: 'telebirr'
       });
       res.json({ deposit });
     } catch (error) {
-      if (error instanceof deposits.DepositError) return res.status(400).json({ error: error.message, code: error.code });
+      if (error instanceof deposits.DepositError) return res.status(400).json({ error: error.message, code: error.code, params: error.params });
       throw error;
     }
   }));
 
-  router.post('/withdrawals', wrap(async (req, res) => {
+  router.post('/withdrawals', moneyLimit, wrap(async (req, res) => {
     try {
       const withdrawal = await withdrawals.requestWithdrawal(req.user, {
         amountCents: toCents(req.body.amount),
@@ -200,7 +204,7 @@ function playerRouter({ manager }) {
       });
       res.json({ withdrawal });
     } catch (error) {
-      if (error instanceof withdrawals.WithdrawalError) return res.status(400).json({ error: error.message, code: error.code });
+      if (error instanceof withdrawals.WithdrawalError) return res.status(400).json({ error: error.message, code: error.code, params: error.params });
       throw error;
     }
   }));

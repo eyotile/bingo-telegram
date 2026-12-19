@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useApp, useToast } from '../store';
 import { birr, date } from '../format';
 import { copyText, openTelegramLink } from '../telegram';
-import { LANGUAGE_NAMES } from '../i18n';
+import { LANGUAGE_NAMES, errorText } from '../i18n';
 import { VOICES, numberUrl, setSoundEnabled, soundEnabled } from '../audio';
 
 export default function Profile() {
@@ -21,7 +21,7 @@ export default function Profile() {
       const { user: updated } = await api.patch('/api/me', changes);
       updateUser(updated);
     } catch (e) {
-      toast(e.message, 'error');
+      toast(errorText(t, e), 'error');
     }
   };
 

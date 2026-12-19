@@ -65,6 +65,7 @@ const en = {
   'room.cartelas': 'Cartelas',
   'room.call': 'Call',
   'room.cartela': 'Cartela #{id}',
+  'room.calledNumbers': 'Called numbers',
   'room.yours': 'Yours',
   'room.autoBingo': 'Auto-BINGO',
   'room.autoRequired': 'Auto-BINGO is required with {n} or more cartelas.',
@@ -200,7 +201,46 @@ const en = {
   'verify.callsMatch': 'Calls match the seed',
   'verify.notRevealed': 'The seed is revealed when the round ends.',
   'verify.calls': 'Calls ({n})',
-  'verify.how': 'How to check it yourself'
+  'verify.how': 'How to check it yourself',
+
+  'common.offline': 'Reconnecting…',
+  'error.ERROR': 'Something went wrong. Please try again.',
+  'error.NETWORK': 'No connection. Check your internet and try again.',
+  'error.NOT_CONNECTED': 'Not connected. Reconnecting…',
+  'error.SLOW': 'The connection is slow. Please try again.',
+  'error.NO_REPLY': 'No reply from the server. Please try again.',
+  'error.REOPEN': 'Please close the app and open it again from Telegram.',
+  'error.NO_USER': 'Account not found. Please open the app again from Telegram.',
+  'error.BANNED': 'Your account is suspended.',
+  'error.RATE_LIMIT': 'Too many tries. Wait {seconds} seconds and try again.',
+  'error.TOO_LARGE': 'That is too long.',
+  'error.BAD_REQUEST': 'Something in the request was not valid.',
+  'error.NO_ROUND_FOUND': 'Round not found.',
+  'error.NO_ROOM': 'Room not found.',
+  'error.AMOUNT': 'Enter an amount.',
+  'error.AMOUNT_MIN': 'The minimum is {min} ETB.',
+  'error.AMOUNT_MAX': 'The maximum is {max} ETB.',
+  'error.NO_TXN': 'Paste the Telebirr SMS or the transaction ID.',
+  'error.DUPLICATE': 'This transaction ID was already submitted.',
+  'error.TOO_MANY_PENDING': 'You already have {max} deposits waiting. Wait until they are checked.',
+  'error.METHOD': 'Choose a payment method.',
+  'error.ACCOUNT': 'Enter a valid phone or account number.',
+  'error.PHONE': 'Share your phone number in the bot first.',
+  'error.PENDING': 'You already have a withdrawal waiting.',
+  'error.NO_DEPOSIT': 'Make a deposit before your first withdrawal.',
+  'error.GAMES': 'Play at least {min} games before withdrawing (you have played {games}).',
+  'error.FUNDS': 'Not enough withdrawable balance. Bonus balance can only be played.',
+  'error.INSUFFICIENT_FUNDS': 'Not enough balance. Deposit to play.',
+  'error.BAD_CARD': 'Unknown cartela.',
+  'error.TAKEN': 'Someone else took this cartela.',
+  'error.ALREADY_YOURS': 'This cartela is already yours.',
+  'error.MAX_CARDS': 'You can pick up to {max} cartelas.',
+  'error.SELECTION_CLOSED': 'Picking is over. Wait for the next round.',
+  'error.NOT_YOURS': 'That is not your cartela.',
+  'error.NO_ROUND': 'No round is running.',
+  'error.AUTO_REQUIRED': 'Auto-BINGO is required with {n} or more cartelas.',
+  'error.NOT_PLAYING': 'The game has not started.',
+  'error.DISQUALIFIED': 'This cartela was disqualified.',
 };
 
 const am = {
@@ -267,6 +307,7 @@ const am = {
   'room.cartelas': 'ካርቴላዎች',
   'room.call': 'ጥሪ',
   'room.cartela': 'ካርቴላ #{id}',
+  'room.calledNumbers': 'የተጠሩ ቁጥሮች',
   'room.yours': 'የእርስዎ',
   'room.autoBingo': 'አውቶ-ቢንጎ',
   'room.autoRequired': 'በ{n} እና ከዚያ በላይ ካርቴላ አውቶ-ቢንጎ ግዴታ ነው።',
@@ -398,7 +439,50 @@ const am = {
   'verify.callsMatch': 'ጥሪዎቹ ከሚስጥሩ ጋር ይመሳሰላሉ',
   'verify.notRevealed': 'ሚስጥሩ የሚገለጸው ዙሩ ሲያልቅ ነው።',
   'verify.calls': 'ጥሪዎች ({n})',
-  'verify.how': 'እራስዎ እንዴት ያረጋግጣሉ'
+  'verify.how': 'እራስዎ እንዴት ያረጋግጣሉ',
+
+  'common.offline': 'እንደገና በመገናኘት ላይ…',
+  'wallet.method.telebirr': 'ቴሌብር',
+  'wallet.method.cbe': 'ንግድ ባንክ (CBE)',
+  'wallet.method.abyssinia': 'አቢሲኒያ ባንክ',
+  'wallet.method.awash': 'አዋሽ ባንክ',
+  'error.ERROR': 'ችግር ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።',
+  'error.NETWORK': 'ኢንተርኔት የለም። ግንኙነትዎን አረጋግጠው እንደገና ይሞክሩ።',
+  'error.NOT_CONNECTED': 'አልተገናኘም። እንደገና በመገናኘት ላይ…',
+  'error.SLOW': 'ግንኙነቱ ቀርፋፋ ነው። እባክዎ እንደገና ይሞክሩ።',
+  'error.NO_REPLY': 'ከሰርቨሩ ምላሽ አልመጣም። እባክዎ እንደገና ይሞክሩ።',
+  'error.REOPEN': 'እባክዎ መተግበሪያውን ዘግተው ከቴሌግራም እንደገና ይክፈቱ።',
+  'error.NO_USER': 'መለያው አልተገኘም። እባክዎ ከቴሌግራም እንደገና ይክፈቱ።',
+  'error.BANNED': 'መለያዎ ታግዷል።',
+  'error.RATE_LIMIT': 'በጣም ብዙ ሙከራ። {seconds} ሰከንድ ጠብቀው እንደገና ይሞክሩ።',
+  'error.TOO_LARGE': 'በጣም ረጅም ነው።',
+  'error.BAD_REQUEST': 'የላኩት መረጃ ትክክል አይደለም።',
+  'error.NO_ROUND_FOUND': 'ዙሩ አልተገኘም።',
+  'error.NO_ROOM': 'ክፍሉ አልተገኘም።',
+  'error.AMOUNT': 'መጠን ያስገቡ።',
+  'error.AMOUNT_MIN': 'ዝቅተኛው {min} ብር ነው።',
+  'error.AMOUNT_MAX': 'ከፍተኛው {max} ብር ነው።',
+  'error.NO_TXN': 'የቴሌብር መልእክቱን ወይም የግብይት ቁጥሩን ይለጥፉ።',
+  'error.DUPLICATE': 'ይህ የግብይት ቁጥር ቀድሞ ገብቷል።',
+  'error.TOO_MANY_PENDING': '{max} ገንዘብ ማስገቢያዎች በመጠባበቅ ላይ ናቸው። እስኪረጋገጡ ይጠብቁ።',
+  'error.METHOD': 'የክፍያ መንገድ ይምረጡ።',
+  'error.ACCOUNT': 'ትክክለኛ ስልክ ወይም የሂሳብ ቁጥር ያስገቡ።',
+  'error.PHONE': 'መጀመሪያ ስልክ ቁጥርዎን በቦቱ ያጋሩ።',
+  'error.PENDING': 'በመጠባበቅ ላይ ያለ የማውጣት ጥያቄ አለዎት።',
+  'error.NO_DEPOSIT': 'ከመጀመሪያው ማውጣት በፊት ገንዘብ ያስገቡ።',
+  'error.GAMES': 'ከማውጣትዎ በፊት ቢያንስ {min} ጨዋታ ይጫወቱ (እስካሁን {games} ተጫውተዋል)።',
+  'error.FUNDS': 'ሊወጣ የሚችል በቂ ሂሳብ የለም። የቦነስ ሂሳብ ለጨዋታ ብቻ ነው።',
+  'error.INSUFFICIENT_FUNDS': 'በቂ ሂሳብ የለም። ለመጫወት ገንዘብ ያስገቡ።',
+  'error.BAD_CARD': 'ያልታወቀ ካርቴላ።',
+  'error.TAKEN': 'ይህ ካርቴላ በሌላ ሰው ተይዟል።',
+  'error.ALREADY_YOURS': 'ይህ ካርቴላ ቀድሞ የእርስዎ ነው።',
+  'error.MAX_CARDS': 'እስከ {max} ካርቴላ መምረጥ ይችላሉ።',
+  'error.SELECTION_CLOSED': 'የመምረጫ ጊዜው አልፏል። የሚቀጥለውን ዙር ይጠብቁ።',
+  'error.NOT_YOURS': 'ይህ የእርስዎ ካርቴላ አይደለም።',
+  'error.NO_ROUND': 'አሁን የሚካሄድ ዙር የለም።',
+  'error.AUTO_REQUIRED': '{n} ወይም ከዚያ በላይ ካርቴላ ሲኖርዎት አውቶ-ቢንጎ ግዴታ ነው።',
+  'error.NOT_PLAYING': 'ጨዋታው ገና አልጀመረም።',
+  'error.DISQUALIFIED': 'ይህ ካርቴላ ከጨዋታ ውጪ ሆኗል።',
 };
 
 const om = {
@@ -465,10 +549,11 @@ const om = {
   'room.cartelas': 'Kaartellaa',
   'room.call': 'Waamicha',
   'room.cartela': 'Kaartellaa #{id}',
+  'room.calledNumbers': 'Lakkoofsota waamaman',
   'room.yours': 'Kan keessan',
-  'room.autoBingo': 'Auto-BINGO',
+  'room.autoBingo': 'BINGO ofumaan',
   'room.autoRequired': 'Kaartellaa {n} fi isaa ol yoo qabaattan Auto-BINGO dirqama.',
-  'room.auto': 'Auto',
+  'room.auto': 'Ofumaan',
   'room.manual': 'Harkaan',
   'room.watching': 'Marsaa kana ilaalaa jirtu. Yeroo marsaan itti aanu banamu kaartellaa filadhaa.',
   'room.waitingNext': 'Marsaan itti aanu dhiheenyatti jalqaba…',
@@ -596,7 +681,50 @@ const om = {
   'verify.callsMatch': 'Waamichi iccitii wajjin walsima',
   'verify.notRevealed': 'Iccitiin yeroo marsaan xumuramu ifa ta’a.',
   'verify.calls': 'Waamicha ({n})',
-  'verify.how': 'Ofii keessaniin akkamitti mirkaneessitu'
+  'verify.how': 'Ofii keessaniin akkamitti mirkaneessitu',
+
+  'common.offline': 'Irra deebi’ee walqunnamaa jira…',
+  'wallet.method.telebirr': 'Telebirr',
+  'wallet.method.cbe': 'Baankii Daldalaa (CBE)',
+  'wallet.method.abyssinia': 'Baankii Abisiiniyaa',
+  'wallet.method.awash': 'Baankii Awaash',
+  'error.ERROR': 'Rakkoon uumame. Irra deebi’ii yaali.',
+  'error.NETWORK': 'Interneetiin hin jiru. Walqunnamtii kee mirkaneessiitii irra deebi’ii yaali.',
+  'error.NOT_CONNECTED': 'Hin walqunnamne. Irra deebi’ee walqunnamaa jira…',
+  'error.SLOW': 'Walqunnamtiin suuta deema. Irra deebi’ii yaali.',
+  'error.NO_REPLY': 'Sarvarii irraa deebiin hin dhufne. Irra deebi’ii yaali.',
+  'error.REOPEN': 'Appicha cufiitii Telegram irraa irra deebi’ii bani.',
+  'error.NO_USER': 'Herregni hin argamne. Telegram irraa irra deebi’ii bani.',
+  'error.BANNED': 'Herregni kee dhorkameera.',
+  'error.RATE_LIMIT': 'Yaaliin baay’ate. Sekondii {seconds} eegiitii irra deebi’ii yaali.',
+  'error.TOO_LARGE': 'Kun baay’ee dheeraa dha.',
+  'error.BAD_REQUEST': 'Odeeffannoon ergite sirrii miti.',
+  'error.NO_ROUND_FOUND': 'Marsaan hin argamne.',
+  'error.NO_ROOM': 'Kutaan hin argamne.',
+  'error.AMOUNT': 'Hanga galchi.',
+  'error.AMOUNT_MIN': 'Xiqqaan {min} Birr.',
+  'error.AMOUNT_MAX': 'Guddaan {max} Birr.',
+  'error.NO_TXN': 'Ergaa Telebirr ykn lakkoofsa daldalaa maxxansi.',
+  'error.DUPLICATE': 'Lakkoofsi daldalaa kun duraan galfameera.',
+  'error.TOO_MANY_PENDING': 'Galchiin {max} eegaa jiru. Hanga mirkanaa’anitti eegi.',
+  'error.METHOD': 'Mala kaffaltii filadhu.',
+  'error.ACCOUNT': 'Lakkoofsa bilbilaa ykn herregaa sirrii galchi.',
+  'error.PHONE': 'Jalqaba lakkoofsa bilbila keetii bot irratti qoodi.',
+  'error.PENDING': 'Gaaffiin baasii eegaa jiru qabda.',
+  'error.NO_DEPOSIT': 'Baasii jalqabaa dura maallaqa galchi.',
+  'error.GAMES': 'Baasuu dura yoo xiqqaate tapha {min} taphadhu (hanga ammaatti {games} taphatteetta).',
+  'error.FUNDS': 'Hafteen baafamuu danda’u gahaa miti. Hafteen boonasii taphaaf qofa.',
+  'error.INSUFFICIENT_FUNDS': 'Hafteen gahaa miti. Taphachuuf maallaqa galchi.',
+  'error.BAD_CARD': 'Kaartellaan hin beekamne.',
+  'error.TAKEN': 'Kaartellaa kana namni biraa fudhateera.',
+  'error.ALREADY_YOURS': 'Kaartellaan kun duraanuu kan keeti.',
+  'error.MAX_CARDS': 'Hanga kaartellaa {max} filachuu dandeessa.',
+  'error.SELECTION_CLOSED': 'Yeroon filannoo darbeera. Marsaa itti aanu eegi.',
+  'error.NOT_YOURS': 'Kaartellaan kun kan kee miti.',
+  'error.NO_ROUND': 'Marsaan amma deemu hin jiru.',
+  'error.AUTO_REQUIRED': 'Kaartellaa {n} fi isaa ol yoo qabaatte BINGO ofumaan dirqama.',
+  'error.NOT_PLAYING': 'Taphni ammallee hin jalqabne.',
+  'error.DISQUALIFIED': 'Kaartellaan kun tapha keessaa baafameera.',
 };
 
 export const DICTS = { en, am, om };
@@ -604,9 +732,22 @@ export const LANGUAGE_NAMES = { am: 'አማርኛ', en: 'English', om: 'Afaan Or
 
 export function translator(language) {
   const dict = DICTS[language] || DICTS.am;
-  return (key, vars) => {
+  const t = (key, vars) => {
     let text = dict[key] ?? en[key] ?? key;
     if (vars) for (const [k, v] of Object.entries(vars)) text = text.replaceAll(`{${k}}`, String(v));
     return text;
   };
+  t.has = key => key in dict || key in en;
+  return t;
+}
+
+/**
+ * A server or connection error in the player's language. Accepts an ApiError, a socket reply
+ * ({ ok: false, code, error, params }) or anything with a message. Unknown codes fall back to the
+ * server's English text.
+ */
+export function errorText(t, error) {
+  const code = error && error.code;
+  if (code && t.has(`error.${code}`)) return t(`error.${code}`, error.params || undefined);
+  return (error && (error.error || error.message)) || t('error.ERROR');
 }

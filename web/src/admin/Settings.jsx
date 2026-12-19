@@ -17,7 +17,10 @@ const LABELS = {
   smsSenders: 'Accepted SMS senders (comma separated)',
   smsAmountPattern: 'SMS amount pattern (regex)',
   smsTxnPattern: 'SMS transaction ID pattern (regex)',
-  smsReceivedPattern: 'SMS "received" pattern (regex)'
+  smsReceivedPattern: 'SMS "received" pattern (regex)',
+  smsPayerPattern: 'SMS payer phone pattern (regex, captures the last 4 digits)',
+  smsRequirePayerMatch: 'Auto-approve only when the payer phone and the amount match the player (recommended)',
+  maxPendingDeposits: 'Pending deposits allowed per player'
 };
 
 function toForm(settings) {
@@ -33,6 +36,7 @@ function fromForm(form) {
   const out = { ...form };
   for (const key of MONEY) out[key] = Math.round(Number(form[key]) * 100);
   out.minGamesBeforeWithdraw = Number(form.minGamesBeforeWithdraw);
+  out.maxPendingDeposits = Number(form.maxPendingDeposits);
   out.withdrawMethods = form.withdrawMethods.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   out.smsSenders = form.smsSenders.split(',').map(s => s.trim()).filter(Boolean);
   out.depositAccounts = form.depositAccounts.filter(a => a.accountNumber.trim());
@@ -100,9 +104,11 @@ export function SettingsPanel() {
       <fieldset>
         <legend>Telebirr SMS reading</legend>
         <label><span>{LABELS.smsSenders}</span><input value={form.smsSenders} onChange={e => set('smsSenders', e.target.value)} /></label>
-        {['smsAmountPattern', 'smsTxnPattern', 'smsReceivedPattern'].map(key => (
+        {['smsAmountPattern', 'smsTxnPattern', 'smsReceivedPattern', 'smsPayerPattern'].map(key => (
           <label key={key}><span>{LABELS[key]}</span><input className="mono" value={form[key]} onChange={e => set(key, e.target.value)} /></label>
         ))}
+        <label className="inline"><input type="checkbox" checked={form.smsRequirePayerMatch} onChange={e => set('smsRequirePayerMatch', e.target.checked)} /> {LABELS.smsRequirePayerMatch}</label>
+        <label><span>{LABELS.maxPendingDeposits}</span><input type="number" min="1" value={form.maxPendingDeposits} onChange={e => set('maxPendingDeposits', e.target.value)} /></label>
       </fieldset>
 
       <button className="btn btn-primary" disabled={busy}>{busy ? '…' : 'Save settings'}</button>

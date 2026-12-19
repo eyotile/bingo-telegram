@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { ApiError, api, publicApi, setToken } from './api';
 import { AppProvider, ToastProvider, useApp } from './store';
 import { inTelegram, requestContact, tg } from './telegram';
-import { translator } from './i18n';
+import { errorText, translator } from './i18n';
 import BottomNav from './components/BottomNav';
 import Lobby from './pages/Lobby';
 import Room from './pages/Room';
@@ -67,7 +67,7 @@ function PlayerGate() {
         if (cancelled) return;
         if (e instanceof ApiError && e.code === 'BANNED') setPhase('banned');
         else if (e instanceof ApiError && e.status === 401 && !inTelegram) { setToken(null); setPhase('outside'); }
-        else { setError(e.message); setPhase('error'); }
+        else { setError(errorText(t, e)); setPhase('error'); }
       }
     })();
     return () => { cancelled = true; };
