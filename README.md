@@ -5,7 +5,7 @@ A live, multi-room bingo game that runs inside Telegram, with a fair, verifiable
 - **Telegram bot**: sign-up with phone number, invite links, balance, deposit and withdraw shortcuts,
   admin alerts with Approve / Reject buttons, broadcasts. English, Amharic and Afaan Oromo.
 - **Mini app** (`web/`): lobby, cartela picking, live game with called-number audio (the five caller
-  voices from the desktop app), results, wallet, bet history, invites, admin panel at `/#/admin`.
+  voices from the desktop app), results, wallet, bet history, invites, and the owner dashboard and staff panel at `/#/admin`.
 - **Server** (`server/`): Node.js + Express + Socket.IO + PostgreSQL. The server runs every round, draws the
   numbers, checks every BINGO and moves all money through an append-only ledger.
 
@@ -50,6 +50,29 @@ There are no fake players and no way for an admin to choose a winner.
   inviter gets a bonus (10 Birr by default) in their bonus wallet.
 - **Agents:** an admin can mark a player as an agent with a commission rate. Agents earn that percentage
   of the house commission from every game their referred players play.
+
+## Owner dashboard and staff
+
+Open `/#/admin`. Owners are the Telegram IDs in `ADMIN_TELEGRAM_IDS` (signed in automatically inside Telegram)
+and anyone with `ADMIN_PASSWORD`. Owners add staff in **Staff** by Telegram ID:
+
+| Role | Can |
+|---|---|
+| owner | everything: reports, money check, live games, agents, staff, action log, settings, balance changes |
+| manager | deposits and withdrawals, manual deposits, players (ban/unban), rooms, rounds, live games, broadcasts |
+| cashier | approve or reject deposits and withdrawals, look up players; gets the payment alerts in Telegram |
+
+The role is checked on every request, so removing or demoting someone takes effect at once.
+
+- **Reports:** profit, fees, bets, prizes, agent commission, bonuses, deposits and withdrawals per day,
+  week or month (Addis Ababa time), with charts and a table.
+- **Money check:** works out the house result twice, from the cash side (deposits − withdrawals − player
+  wallets − pending withdrawals) and from the games side (fees + stakes in play − commission − bonuses −
+  adjustments). It also checks every wallet against its ledger. If the two don't agree, something is wrong.
+- **Live games:** every room's current round, the called numbers and each cartela with its player,
+  closest to winning first. It never shows upcoming numbers, not even to the owner.
+- **Agents:** each agent's players, their bets and deposits, and the commission paid.
+- **Action log:** every admin action (payments, balance changes, settings, staff), filterable by person and kind.
 
 ## Set up
 
@@ -106,9 +129,9 @@ createdb bingo_test        # once
 npm test
 ```
 
-44 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
+46 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
 both modes, disqualification, ties, agent commission, crash recovery, deposits with SMS matching,
-withdrawals, the bot handlers, the HTTP API and live Socket.IO play. Each test checks that every wallet balance equals
+withdrawals, the bot handlers, the HTTP API, live Socket.IO play, staff roles and the money check. Each test checks that every wallet balance equals
 the sum of its ledger rows.
 
 ## Before you launch

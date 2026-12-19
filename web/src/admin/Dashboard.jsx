@@ -24,7 +24,7 @@ export default function Dashboard() {
   return (
     <div className="stack">
       <div className="admin-stats">
-        {CARDS.map(([key, label, money]) => (
+        {CARDS.filter(([key]) => stats[key] !== undefined).map(([key, label, money]) => (
           <div key={key} className={`stat ${key.endsWith('pending') && stats[key] > 0 ? 'warn' : ''}`}>
             <span className="stat-label">{label}</span>
             <span className="stat-value">{money ? `${birr(stats[key])} ETB` : stats[key]}</span>

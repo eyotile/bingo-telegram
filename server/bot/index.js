@@ -6,6 +6,7 @@ const db = require('../db');
 const users = require('../services/users');
 const deposits = require('../services/deposits');
 const withdrawals = require('../services/withdrawals');
+const staff = require('../services/staff');
 const { getSettings } = require('../settings');
 const notifyModule = require('../notify');
 const { texts } = require('./texts');
@@ -15,7 +16,7 @@ const birr = cents => (cents / 100).toFixed(2);
 function createBot() {
   if (!config.botToken) return null;
   const bot = new Bot(config.botToken);
-  const isAdmin = id => config.adminTelegramIds.includes(Number(id));
+  const canPay = async id => staff.can(await staff.roleForTelegramId(id), 'payments');
   const appUrl = (path = '') => (config.publicUrl ? `${config.publicUrl}/${path ? `#/${path}` : ''}` : null);
 
   async function userFor(ctx, startParam = null) {
@@ -118,7 +119,7 @@ function createBot() {
 
   // Admin approve / reject buttons sent with deposit and withdrawal alerts.
   bot.callbackQuery(/^(dep|wd):(ok|no):(\d+)$/, async ctx => {
-    if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: 'Admins only.', show_alert: true });
+    if (!(await canPay(ctx.from.id))) return ctx.answerCallbackQuery({ text: 'Admins only.', show_alert: true });
     const [, kind, action, rawId] = ctx.match;
     const id = Number(rawId);
     const reviewer = `tg:${ctx.from.id}`;
@@ -152,7 +153,7 @@ function createBot() {
       const reply_markup = buttons
         ? { inline_keyboard: buttons.map(row => row.map(b => ({ text: b.text, callback_data: b.data }))) }
         : undefined;
-      for (const id of config.adminTelegramIds) {
+      for (const id of await staff.paymentRecipients()) {
         await bot.api.sendMessage(id, text, { reply_markup }).catch(e => console.error('[notify admin]', e.message));
       }
     }

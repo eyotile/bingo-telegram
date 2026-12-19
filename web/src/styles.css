@@ -720,3 +720,58 @@ details summary { cursor: pointer; }
 .enabled-toggle { align-self: end; padding-bottom: 10px; }
 .settings-form { max-width: 820px; }
 .modal .rules { list-style: none; padding-left: 0; }
+
+/* ---------- owner dashboard ---------- */
+.admin-brand, .admin-who { display: flex; align-items: center; gap: 10px; }
+.admin-who .chip { margin: 0; text-transform: capitalize; }
+.role-owner { background: var(--grad-gold); color: #3a1d00; }
+.role-manager { background: rgba(0, 168, 136, .18); color: #5ee6c8; }
+.role-cashier { background: rgba(255, 255, 255, .1); color: var(--text); }
+.range-picker { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.range-picker .chip-select { flex: 0 1 auto; }
+.range-picker input, .range-picker select { width: auto; padding: 9px 12px; }
+.money-check.ok { border-color: rgba(58, 214, 138, .35); }
+.money-check.bad { border-color: rgba(255, 77, 77, .55); background: linear-gradient(180deg, rgba(255, 77, 77, .12), rgba(255, 77, 77, .04)); }
+.money-check h3 { margin: 0; }
+.money-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 14px 0 6px; }
+.money-grid .kv { font-size: 13.5px; }
+.money-grid .kv b { text-align: right; font-variant-numeric: tabular-nums; }
+.money-grid .kv b.big { font-family: var(--display); font-size: 15px; color: var(--gold); }
+.table.numeric td, .table.numeric th { text-align: right; font-variant-numeric: tabular-nums; }
+.table.numeric td:first-child, .table.numeric th:first-child { text-align: left; }
+.table td.wrap { white-space: normal; min-width: 260px; }
+.stat-value.neg, td.neg { color: #ff8a80; }
+
+.chart { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.chart-legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); }
+.chart-legend span, .chart-tip span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i, .chart-tip i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.chart-plot { position: relative; }
+.chart-plot svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-grid { stroke: rgba(255, 255, 255, .07); stroke-width: 1; }
+.chart-zero { stroke: rgba(255, 255, 255, .28); stroke-width: 1; }
+.chart-tick { fill: var(--muted); font-size: 11px; font-family: var(--body); }
+.chart-hover { fill: rgba(255, 255, 255, .05); }
+.chart-tip {
+  position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; z-index: 2;
+  background: #2a0a0b; border: 1px solid var(--line-2); border-radius: 12px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; white-space: nowrap; box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+}
+.chart-tip b { margin-left: 10px; font-variant-numeric: tabular-nums; }
+
+.live-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.live-card { display: flex; flex-direction: column; gap: 6px; }
+.live-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.live-card-head > div { display: flex; flex-direction: column; min-width: 0; }
+.live-card-head strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-card.hot .bingo-card { border-color: rgba(255, 201, 60, .6); box-shadow: 0 0 0 1px rgba(255, 201, 60, .4), 0 0 24px rgba(255, 190, 60, .18); }
+.live-card.dq { opacity: .55; }
+.mini-ball.big { width: 40px; height: 40px; font-size: 15px; }
+.admin-header { gap: 10px; }
+.admin-brand strong { white-space: nowrap; }
+@media (max-width: 560px) {
+  .admin-header { font-size: 15px; }
+  .admin-who .small { display: none; }
+  .admin-who { gap: 6px; }
+  .admin-who .btn { white-space: nowrap; padding: 8px 10px; }
+}

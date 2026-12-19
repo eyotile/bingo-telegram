@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const db = require('../db');
 const wallet = require('../wallet');
-const { CARD_IDS, getCard, letterFor, claimStatus, completedLines, normalizePatterns } = require('./bingo');
+const { CARD_IDS, FREE, getCard, letterFor, claimStatus, completedLines, linesFor, normalizePatterns } = require('./bingo');
 const fairness = require('./fairness');
 const { calculateCommissionPercent } = require('./commission');
 
@@ -500,6 +500,30 @@ class RoomEngine {
       prizeCents: r ? r.prizeCents : 0,
       calledCount: r ? r.called.length : 0,
       nextRoundAt: state.nextRoundAt
+    };
+  }
+
+  /**
+   * Read-only view for the owner: every cartela in the round with its player and how many numbers it
+   * still needs. Deliberately leaves out the seed and the draw order, so nobody can see future calls.
+   */
+  adminLive() {
+    const summary = this.summary();
+    const round = this.round;
+    if (!round || !['selecting', 'playing'].includes(round.status)) return { ...summary, roundId: round ? round.id : null, called: [], cards: [] };
+    const called = new Set(round.called);
+    const lines = linesFor(round.patterns);
+    const cards = [...round.cards.entries()].map(([cardId, entry]) => {
+      const card = getCard(cardId);
+      const needed = Math.min(...lines.map(line => line.cells.filter(([r, c]) => card[r][c] !== FREE && !called.has(card[r][c])).length));
+      return {
+        cardId, userId: entry.userId, disqualified: entry.disqualified, needed, card,
+        auto: round.autoByUser.get(entry.userId) !== false, claimed: round.claims.has(cardId)
+      };
+    }).sort((a, b) => a.needed - b.needed || a.cardId - b.cardId);
+    return {
+      ...summary, roundId: round.id, seedHash: round.seedHash, called: round.called,
+      potCents: round.potCents, feePercent: round.feePercent, claimWindowEndsAt: round.claimWindowEndsAt, cards
     };
   }
 

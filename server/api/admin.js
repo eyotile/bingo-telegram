@@ -14,6 +14,8 @@ const { getSettings, updateSettings, DEFAULTS } = require('../settings');
 const { normalizePatterns } = require('../game/bingo');
 const { validateCommissionSettings } = require('../game/commission');
 const { toCents, wrap } = require('./player');
+const staff = require('../services/staff');
+const reports = require('../services/reports');
 
 const ADMIN_TTL = 12 * 60 * 60;
 
@@ -36,7 +38,7 @@ function adminRouter({ manager, broadcast }) {
     if (initData) {
       try {
         const { user } = verifyInitData(initData, config.botToken, config.initDataMaxAgeSeconds);
-        if (config.adminTelegramIds.includes(user.id)) {
+        if (await staff.roleForTelegramId(user.id)) {
           return res.json({ token: session.sign({ admin: `tg:${user.id}` }, ADMIN_TTL) });
         }
       } catch { /* fall through */ }
@@ -49,16 +51,35 @@ function adminRouter({ manager, broadcast }) {
     res.json({ token: session.sign({ admin: 'password' }, ADMIN_TTL) });
   }));
 
-  router.use((req, res, next) => {
+  // The role is looked up on every request, so removing or demoting a staff member takes effect at once.
+  router.use(wrap(async (req, res, next) => {
     const payload = session.verify(session.bearer(req));
     if (!payload || !payload.admin) return res.status(401).json({ error: 'Admin sign-in required.' });
+    const role = await staff.roleForActor(payload.admin);
+    if (!role) return res.status(401).json({ error: 'Your admin access was removed.' });
     req.admin = payload.admin;
+    req.role = role;
     next();
-  });
+  }));
+  const need = permission => (req, res, next) => (staff.can(req.role, permission)
+    ? next()
+    : res.status(403).json({ error: 'Your role does not allow this.', code: 'FORBIDDEN' }));
+
+  router.get('/me', wrap(async (req, res) => {
+    let name = req.admin === 'password' ? 'Owner (password)' : req.admin;
+    const match = /^tg:(\d+)$/.exec(req.admin);
+    if (match) {
+      const { rows } = await db.query(
+        `SELECT COALESCE(s.name, u.first_name) AS name FROM (SELECT $1::bigint AS id) x
+           LEFT JOIN staff s ON s.telegram_id = x.id LEFT JOIN users u ON u.telegram_id = x.id`, [Number(match[1])]);
+      if (rows[0] && rows[0].name) name = rows[0].name;
+    }
+    res.json({ actor: req.admin, name, role: req.role, permissions: staff.ROLES[req.role] });
+  }));
 
   const fail = (res, error) => res.status(400).json({ error: error.message, code: error.code });
 
-  router.get('/stats', wrap(async (req, res) => {
+  router.get('/stats', need('dashboard'), wrap(async (req, res) => {
     const day = `date_trunc('day', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'`;
     const { rows: [s] } = await db.query(`
       SELECT
@@ -77,11 +98,15 @@ function adminRouter({ manager, broadcast }) {
         (SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE kind = 'agent_commission' AND created_at >= ${day}) AS agent_commission_today
     `);
     const out = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Number(v)]));
+    if (!staff.can(req.role, 'reports')) {
+      // Staff see the work queue and activity, not the house's money.
+      for (const key of ['fees_today', 'fees_total', 'player_main_total', 'player_bonus_total', 'agent_commission_today']) delete out[key];
+    }
     res.json({ stats: out, rooms: manager.summaries() });
   }));
 
   // ----- deposits -----
-  router.get('/deposits', wrap(async (req, res) => {
+  router.get('/deposits', need('payments'), wrap(async (req, res) => {
     const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
     const { rows } = await db.query(
       `SELECT d.*, u.first_name, u.username, u.phone, u.telegram_id
@@ -90,7 +115,7 @@ function adminRouter({ manager, broadcast }) {
     );
     res.json({ deposits: rows });
   }));
-  router.post('/deposits/:id/approve', wrap(async (req, res) => {
+  router.post('/deposits/:id/approve', need('payments'), wrap(async (req, res) => {
     try {
       const amountCents = req.body.amount !== undefined && req.body.amount !== '' ? toCents(req.body.amount) : undefined;
       const deposit = await deposits.approveDeposit(Number(req.params.id), { amountCents, reviewer: req.admin });
@@ -98,14 +123,14 @@ function adminRouter({ manager, broadcast }) {
       res.json({ deposit });
     } catch (error) { fail(res, error); }
   }));
-  router.post('/deposits/:id/reject', wrap(async (req, res) => {
+  router.post('/deposits/:id/reject', need('payments'), wrap(async (req, res) => {
     try {
       const deposit = await deposits.rejectDeposit(Number(req.params.id), { reviewer: req.admin, note: req.body.note });
       await audit(req.admin, 'deposit.reject', { id: deposit.id });
       res.json({ deposit });
     } catch (error) { fail(res, error); }
   }));
-  router.post('/users/:id/deposit', wrap(async (req, res) => {
+  router.post('/users/:id/deposit', need('payments.manual'), wrap(async (req, res) => {
     try {
       const deposit = await deposits.manualDeposit(Number(req.params.id), {
         amountCents: toCents(req.body.amount), note: req.body.note, reviewer: req.admin
@@ -115,13 +140,13 @@ function adminRouter({ manager, broadcast }) {
     } catch (error) { fail(res, error); }
   }));
 
-  router.get('/sms', wrap(async (req, res) => {
+  router.get('/sms', need('payments'), wrap(async (req, res) => {
     const { rows } = await db.query('SELECT * FROM incoming_sms ORDER BY id DESC LIMIT 100');
     res.json({ sms: rows });
   }));
 
   // ----- withdrawals -----
-  router.get('/withdrawals', wrap(async (req, res) => {
+  router.get('/withdrawals', need('payments'), wrap(async (req, res) => {
     const status = ['pending', 'paid', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
     const { rows } = await db.query(
       `SELECT w.*, u.first_name, u.username, u.phone, u.telegram_id
@@ -130,14 +155,14 @@ function adminRouter({ manager, broadcast }) {
     );
     res.json({ withdrawals: rows });
   }));
-  router.post('/withdrawals/:id/paid', wrap(async (req, res) => {
+  router.post('/withdrawals/:id/paid', need('payments'), wrap(async (req, res) => {
     try {
       const w = await withdrawals.markPaid(Number(req.params.id), { reviewer: req.admin, note: req.body.note });
       await audit(req.admin, 'withdrawal.paid', { id: w.id });
       res.json({ withdrawal: w });
     } catch (error) { fail(res, error); }
   }));
-  router.post('/withdrawals/:id/reject', wrap(async (req, res) => {
+  router.post('/withdrawals/:id/reject', need('payments'), wrap(async (req, res) => {
     try {
       const w = await withdrawals.rejectWithdrawal(Number(req.params.id), { reviewer: req.admin, note: req.body.note });
       await audit(req.admin, 'withdrawal.reject', { id: w.id });
@@ -146,7 +171,7 @@ function adminRouter({ manager, broadcast }) {
   }));
 
   // ----- users -----
-  router.get('/users', wrap(async (req, res) => {
+  router.get('/users', need('users.view'), wrap(async (req, res) => {
     const q = String(req.query.q || '').trim();
     const params = [];
     let where = '';
@@ -164,7 +189,7 @@ function adminRouter({ manager, broadcast }) {
     );
     res.json({ users: rows.map(u => ({ ...users.publicUser(u), invited: Number(u.invited) })) });
   }));
-  router.get('/users/:id', wrap(async (req, res) => {
+  router.get('/users/:id', need('users.view'), wrap(async (req, res) => {
     const user = await users.getById(Number(req.params.id));
     if (!user) return res.status(404).json({ error: 'Not found' });
     const [stats, ledger] = await Promise.all([
@@ -173,7 +198,7 @@ function adminRouter({ manager, broadcast }) {
     ]);
     res.json({ user: users.publicUser(user), stats, ledger: ledger.rows });
   }));
-  router.post('/users/:id/adjust', wrap(async (req, res) => {
+  router.post('/users/:id/adjust', need('users.adjust'), wrap(async (req, res) => {
     const amount = Number(req.body.amount);
     const walletName = req.body.wallet === 'bonus' ? 'bonus' : 'main';
     if (!Number.isFinite(amount) || amount === 0) return res.status(400).json({ error: 'Enter a non-zero amount.' });
@@ -188,8 +213,11 @@ function adminRouter({ manager, broadcast }) {
       res.json({ balance });
     } catch (error) { fail(res, error); }
   }));
-  router.post('/users/:id/flags', wrap(async (req, res) => {
+  router.post('/users/:id/flags', need('users.flags'), wrap(async (req, res) => {
     const { banned, isAgent, agentRatePct } = req.body;
+    if ((isAgent !== undefined || agentRatePct !== undefined) && !staff.can(req.role, 'agents')) {
+      return res.status(403).json({ error: 'Only the owner can change agents.', code: 'FORBIDDEN' });
+    }
     const rate = agentRatePct === undefined ? null : Number(agentRatePct);
     if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) return res.status(400).json({ error: 'Rate must be 0–100.' });
     const { rows } = await db.query(
@@ -203,11 +231,11 @@ function adminRouter({ manager, broadcast }) {
   }));
 
   // ----- rooms & rounds -----
-  router.get('/rooms', wrap(async (req, res) => {
+  router.get('/rooms', need('rooms'), wrap(async (req, res) => {
     const { rows } = await db.query('SELECT * FROM rooms ORDER BY sort_order, id');
     res.json({ rooms: rows, live: manager.summaries() });
   }));
-  router.post('/rooms', wrap(async (req, res) => {
+  router.post('/rooms', need('rooms'), wrap(async (req, res) => {
     try {
       const room = await saveRoom(null, req.body);
       manager.ensureEngine(room.id, true);
@@ -215,14 +243,14 @@ function adminRouter({ manager, broadcast }) {
       res.json({ room });
     } catch (error) { fail(res, error); }
   }));
-  router.patch('/rooms/:id', wrap(async (req, res) => {
+  router.patch('/rooms/:id', need('rooms'), wrap(async (req, res) => {
     try {
       const room = await saveRoom(Number(req.params.id), req.body);
       await audit(req.admin, 'room.update', room);
       res.json({ room, note: 'Changes apply from the next round.' });
     } catch (error) { fail(res, error); }
   }));
-  router.get('/rounds', wrap(async (req, res) => {
+  router.get('/rounds', need('rounds'), wrap(async (req, res) => {
     const params = [];
     let where = '';
     if (req.query.roomId) { params.push(Number(req.query.roomId)); where = 'WHERE room_id = $1'; }
@@ -233,7 +261,7 @@ function adminRouter({ manager, broadcast }) {
     );
     res.json({ rounds: rows });
   }));
-  router.get('/rounds/:id', wrap(async (req, res) => {
+  router.get('/rounds/:id', need('rounds'), wrap(async (req, res) => {
     const { rows } = await db.query('SELECT * FROM rounds WHERE id = $1', [Number(req.params.id)]);
     if (!rows.length) return res.status(404).json({ error: 'Not found' });
     const bets = await db.query(
@@ -244,8 +272,8 @@ function adminRouter({ manager, broadcast }) {
   }));
 
   // ----- settings -----
-  router.get('/settings', wrap(async (req, res) => res.json({ settings: await getSettings(), defaults: DEFAULTS })));
-  router.patch('/settings', wrap(async (req, res) => {
+  router.get('/settings', need('settings'), wrap(async (req, res) => res.json({ settings: await getSettings(), defaults: DEFAULTS })));
+  router.patch('/settings', need('settings'), wrap(async (req, res) => {
     try {
       const settings = await updateSettings(req.body || {});
       await audit(req.admin, 'settings.update', req.body);
@@ -254,7 +282,7 @@ function adminRouter({ manager, broadcast }) {
   }));
 
   // ----- broadcast -----
-  router.post('/broadcast', wrap(async (req, res) => {
+  router.post('/broadcast', need('broadcast'), wrap(async (req, res) => {
     const text = String(req.body.text || '').trim();
     if (!text) return res.status(400).json({ error: 'Write a message.' });
     if (!broadcast) return res.status(400).json({ error: 'The bot is not configured.' });
@@ -263,9 +291,66 @@ function adminRouter({ manager, broadcast }) {
     res.json(result);
   }));
 
-  router.get('/audit', wrap(async (req, res) => {
-    const { rows } = await db.query('SELECT * FROM audit_log ORDER BY id DESC LIMIT 200');
-    res.json({ entries: rows });
+  // ----- action log -----
+  router.get('/audit', need('audit'), wrap(async (req, res) => {
+    const params = [];
+    const where = [];
+    if (req.query.actor) { params.push(String(req.query.actor)); where.push(`a.actor = $${params.length}`); }
+    if (req.query.action) { params.push(`${String(req.query.action)}%`); where.push(`a.action LIKE $${params.length}`); }
+    if (req.query.before) { params.push(Number(req.query.before)); where.push(`a.id < $${params.length}`); }
+    const { rows } = await db.query(
+      `SELECT a.*, COALESCE(s.name, u.first_name, CASE WHEN a.actor = 'password' THEN 'Owner (password)' END) AS actor_name
+         FROM audit_log a
+         LEFT JOIN staff s ON a.actor = 'tg:' || s.telegram_id
+         LEFT JOIN users u ON a.actor = 'tg:' || u.telegram_id
+        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY a.id DESC LIMIT 100`, params
+    );
+    const { rows: actors } = await db.query('SELECT DISTINCT actor FROM audit_log ORDER BY actor');
+    res.json({ entries: rows, actors: actors.map(r => r.actor) });
+  }));
+
+  // ----- owner: reports, money check, agents, live, staff -----
+  router.get('/reports', need('reports'), wrap(async (req, res) => {
+    try { res.json(await reports.periodReport(req.query)); } catch (error) { fail(res, error); }
+  }));
+  router.get('/money-check', need('reports'), wrap(async (req, res) => res.json(await reports.moneyCheck())));
+  router.get('/agents', need('agents'), wrap(async (req, res) => {
+    try { res.json(await reports.agentReport(req.query)); } catch (error) { fail(res, error); }
+  }));
+
+  router.get('/live', need('live'), wrap(async (req, res) => {
+    const rooms = [...manager.engines.values()].map(engine => engine.adminLive()).filter(r => r.name);
+    const ids = [...new Set(rooms.flatMap(r => r.cards.map(c => c.userId)))];
+    const { rows } = ids.length
+      ? await db.query('SELECT id, first_name, username, phone FROM users WHERE id = ANY($1::bigint[])', [ids])
+      : { rows: [] };
+    const people = new Map(rows.map(u => [Number(u.id), u]));
+    for (const room of rooms) {
+      for (const card of room.cards) {
+        const u = people.get(Number(card.userId)) || {};
+        card.player = { id: card.userId, firstName: u.first_name || '', username: u.username || null, phone: u.phone || null };
+      }
+    }
+    res.json({ rooms, now: Date.now() });
+  }));
+
+  router.get('/staff', need('staff'), wrap(async (req, res) => {
+    res.json({ staff: await staff.list(), owners: config.adminTelegramIds, roles: staff.ROLES });
+  }));
+  router.post('/staff', need('staff'), wrap(async (req, res) => {
+    try {
+      const member = await staff.add(req.body || {}, req.admin);
+      await audit(req.admin, 'staff.add', { telegramId: member.telegram_id, name: member.name, role: member.role });
+      res.json({ member });
+    } catch (error) { fail(res, error); }
+  }));
+  router.patch('/staff/:telegramId', need('staff'), wrap(async (req, res) => {
+    try {
+      const member = await staff.update(req.params.telegramId, req.body || {});
+      await audit(req.admin, 'staff.update', { telegramId: member.telegram_id, ...req.body });
+      res.json({ member });
+    } catch (error) { fail(res, error); }
   }));
 
   return router;

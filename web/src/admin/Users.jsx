@@ -4,6 +4,7 @@ import { useToast } from '../store';
 import { birr, dateTime } from '../format';
 import Modal from '../components/Modal';
 import { Loading } from './common';
+import { useAdmin } from './common';
 
 export default function UsersPanel() {
   const [query, setQuery] = useState('');
@@ -50,6 +51,7 @@ export default function UsersPanel() {
 }
 
 function UserDetail({ id, onClose, onChanged }) {
+  const { can } = useAdmin();
   const toast = useToast();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -88,10 +90,11 @@ function UserDetail({ id, onClose, onChanged }) {
           </div>
 
           <div className="btn-row">
-            <button className={`btn btn-small ${u.banned ? '' : 'btn-danger'}`}
+            {can('users.flags') && <button className={`btn btn-small ${u.banned ? '' : 'btn-danger'}`}
               onClick={() => run(() => adminApi.post(`/users/${id}/flags`, { banned: !u.banned }), u.banned ? 'Unbanned' : 'Banned')}>
               {u.banned ? 'Unban' : 'Ban'}
-            </button>
+            </button>}
+            {can('agents') && <>
             <button className="btn btn-small" onClick={() => run(() => adminApi.post(`/users/${id}/flags`, { isAgent: !u.isAgent }), 'Saved')}>
               {u.isAgent ? 'Remove agent' : 'Make agent'}
             </button>
@@ -100,18 +103,19 @@ function UserDetail({ id, onClose, onChanged }) {
               <input className="input-small" type="number" min="0" max="100" value={rate} onChange={e => setRate(e.target.value)} />
             </label>
             <button className="btn btn-small" onClick={() => run(() => adminApi.post(`/users/${id}/flags`, { agentRatePct: Number(rate) }), 'Rate saved')}>Save rate</button>
+            </>}
           </div>
 
-          <form className="card form" onSubmit={e => { e.preventDefault(); run(() => adminApi.post(`/users/${id}/deposit`, deposit), 'Deposit added'); setDeposit({ amount: '', note: '' }); }}>
+          {can('payments.manual') && <form className="card form" onSubmit={e => { e.preventDefault(); run(() => adminApi.post(`/users/${id}/deposit`, deposit), 'Deposit added'); setDeposit({ amount: '', note: '' }); }}>
             <h4>Manual deposit (counts as a real deposit: referral bonus, withdrawal rules)</h4>
             <div className="form-row">
               <input type="number" placeholder="Amount (ETB)" value={deposit.amount} onChange={e => setDeposit(d => ({ ...d, amount: e.target.value }))} required />
               <input placeholder="Note / payment ref" value={deposit.note} onChange={e => setDeposit(d => ({ ...d, note: e.target.value }))} />
               <button className="btn btn-primary">Add</button>
             </div>
-          </form>
+          </form>}
 
-          <form className="card form" onSubmit={e => { e.preventDefault(); run(() => adminApi.post(`/users/${id}/adjust`, adjust), 'Balance adjusted'); setAdjust(a => ({ ...a, amount: '', note: '' })); }}>
+          {can('users.adjust') && <form className="card form" onSubmit={e => { e.preventDefault(); run(() => adminApi.post(`/users/${id}/adjust`, adjust), 'Balance adjusted'); setAdjust(a => ({ ...a, amount: '', note: '' })); }}>
             <h4>Adjust balance (negative to take away)</h4>
             <div className="form-row">
               <input type="number" step="0.01" placeholder="± ETB" value={adjust.amount} onChange={e => setAdjust(a => ({ ...a, amount: e.target.value }))} required />
@@ -122,7 +126,7 @@ function UserDetail({ id, onClose, onChanged }) {
               <input placeholder="Reason (required)" value={adjust.note} onChange={e => setAdjust(a => ({ ...a, note: e.target.value }))} required />
               <button className="btn">Apply</button>
             </div>
-          </form>
+          </form>}
 
           <h4>Last 50 wallet entries</h4>
           <div className="table-wrap">
