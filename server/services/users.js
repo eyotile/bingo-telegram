@@ -79,12 +79,17 @@ async function getByTelegramId(telegramId) {
   return rows[0] || null;
 }
 
+// Ethiopian numbers in any usual form become +2519XXXXXXXX / +2517XXXXXXXX.
+// Other countries' numbers (diaspora players) are kept in international form.
+// Anything else, such as a local number with a digit too many, gives null.
 function normalizePhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
-  if (digits.startsWith('251') && digits.length === 12) return `+${digits}`;
-  if (digits.startsWith('0') && digits.length === 10) return `+251${digits.slice(1)}`;
-  if (digits.length === 9) return `+251${digits}`;
-  return digits ? `+${digits}` : null;
+  const local = /^[79]\d{8}$/;
+  if (digits.startsWith('251') && digits.length === 12) return local.test(digits.slice(3)) ? `+${digits}` : null;
+  if (digits.startsWith('0') && digits.length === 10) return local.test(digits.slice(1)) ? `+251${digits.slice(1)}` : null;
+  if (digits.length === 9) return local.test(digits) ? `+251${digits}` : null;
+  if (!digits.startsWith('0') && !digits.startsWith('251') && digits.length >= 8 && digits.length <= 15) return `+${digits}`;
+  return null;
 }
 
 async function setPhone(telegramId, phone) {

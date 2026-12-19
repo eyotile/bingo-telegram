@@ -128,7 +128,7 @@ function WithdrawForm() {
   const methods = config.withdrawMethods || ['telebirr'];
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState(methods[0]);
-  const [account, setAccount] = useState(me.user.phone ? `0${me.user.phone.replace(/^\+251/, '')}` : '');
+  const [account, setAccount] = useState(/^\+251\d{9}$/.test(me.user.phone || '') ? `0${me.user.phone.slice(4)}` : '');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);

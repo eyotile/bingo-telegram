@@ -60,6 +60,7 @@ function createBot() {
     const t = texts(user.language, config.brandName);
     if (contact.user_id !== ctx.from.id) return ctx.reply(t.phoneNotYours);
     const updated = await users.setPhone(ctx.from.id, contact.phone_number);
+    if (!updated || !updated.phone) return ctx.reply(t.phoneInvalid);
     await ctx.reply(t.phoneSaved, { reply_markup: { remove_keyboard: true } });
     await showMenu(ctx, updated);
   });

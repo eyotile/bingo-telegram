@@ -149,3 +149,16 @@ test('commission module from the desktop app still works', () => {
   assert.equal(calculateCommissionPercent('A', 20), 25);
   assert.equal(calculateCommissionPercent({ mode: 'auto', auto: { baseCartelas: 1, basePercent: 10, incrementPercent: 1 } }, 5), 14);
 });
+
+test('phone numbers: Ethiopian forms normalize, bad local numbers are refused', () => {
+  const { normalizePhone } = require('../server/services/users');
+  for (const p of ['0911000200', '+251911000200', '251 911 000 200', '911000200']) {
+    assert.equal(normalizePhone(p), '+251911000200', p);
+  }
+  assert.equal(normalizePhone('0711000200'), '+251711000200');
+  assert.equal(normalizePhone('09110002001'), null);   // one digit too many
+  assert.equal(normalizePhone('0811000200'), null);    // not a mobile prefix
+  assert.equal(normalizePhone('25191100020'), null);   // too short
+  assert.equal(normalizePhone('447700900123'), '+447700900123'); // diaspora number kept
+  assert.equal(normalizePhone(''), null);
+});
