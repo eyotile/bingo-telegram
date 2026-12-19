@@ -18,7 +18,7 @@ function list(name) {
 const config = {
   env: process.env.NODE_ENV || 'development',
   port: int('PORT', 3000),
-  brandName: process.env.BRAND_NAME || 'Bingo',
+  brandName: process.env.BRAND_NAME || 'Home',
   databaseUrl: process.env.DATABASE_URL || 'postgresql://bingo:bingo@localhost:5432/bingo',
   databaseSsl: process.env.DATABASE_SSL === 'true',
 

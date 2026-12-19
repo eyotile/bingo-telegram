@@ -4,6 +4,11 @@ import { HashRouter } from 'react-router-dom';
 import App from './App';
 import { initTelegram } from './telegram';
 import { unlockAudio } from './audio';
+import '@fontsource/unbounded/latin-600.css';
+import '@fontsource/unbounded/latin-800.css';
+import '@fontsource-variable/manrope/index.css';
+import '@fontsource/noto-sans-ethiopic/400.css';
+import '@fontsource/noto-sans-ethiopic/700.css';
 import './styles.css';
 
 initTelegram();

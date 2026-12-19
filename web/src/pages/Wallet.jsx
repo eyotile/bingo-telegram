@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useApp, useToast } from '../store';
 import { birr, dateTime } from '../format';
 import { copyText, haptic } from '../telegram';
+import AmountInput from '../components/AmountInput';
 
 const TABS = ['deposit', 'withdraw', 'history'];
 
@@ -20,6 +21,8 @@ export default function Wallet() {
     <div className="wallet">
       <h1 className="page-title">{t('wallet.title')}</h1>
       <div className="wallet-card">
+        <span className="wallet-coin c1" aria-hidden="true">ብ</span>
+        <span className="wallet-coin c2" aria-hidden="true">ብ</span>
         <span className="muted small">{t('wallet.total')}</span>
         <div className="wallet-total">{t('common.etb', { amount: birr(mainCents + bonusCents) })}</div>
         <div className="wallet-split">
@@ -107,11 +110,7 @@ function DepositForm() {
         ))}
       </div>
       <form className="card form" onSubmit={submit}>
-        <label>
-          <span>{t('wallet.amount')}</span>
-          <input type="number" inputMode="decimal" min="1" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} required />
-          <span className="muted tiny">{t('wallet.minDeposit', { amount: birr(config.minDepositCents) })}</span>
-        </label>
+        <AmountInput label={t('wallet.amount')} value={amount} onChange={setAmount} hint={t('wallet.minDeposit', { amount: birr(config.minDepositCents) })} />
         <label>
           <span>{t('wallet.sms')}</span>
           <textarea rows={4} value={text} onChange={e => setText(e.target.value)} placeholder={t('wallet.smsPlaceholder')} required />
@@ -165,10 +164,7 @@ function WithdrawForm() {
         </ul>
       </div>
       <form className="card form" onSubmit={submit}>
-        <label>
-          <span>{t('wallet.amount')}</span>
-          <input type="number" inputMode="decimal" min="1" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} required />
-        </label>
+        <AmountInput label={t('wallet.amount')} value={amount} onChange={setAmount} quick={[100, 200, 500, 1000]} />
         <label>
           <span>{t('wallet.method')}</span>
           <div className="chip-select">

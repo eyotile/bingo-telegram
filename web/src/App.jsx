@@ -12,6 +12,7 @@ import History from './pages/History';
 import Profile from './pages/Profile';
 import Verify from './pages/Verify';
 import Admin from './admin/Admin';
+import Logo from './components/Logo';
 
 export default function App() {
   const location = useLocation();
@@ -93,8 +94,8 @@ function PlayerGate() {
   }
   return (
     <div className="gate">
-      <img className="gate-logo" src="/logo.png" alt="" />
-      <h1 className="gate-title">{(config && config.brandName) || 'Bingo'}</h1>
+      <Logo size={92} />
+      <h1 className="gate-title">{(config && config.brandName) || 'Home'}</h1>
       {phase === 'loading' && <><div className="spinner" /><p className="muted">{t('gate.connecting')}</p></>}
       {phase === 'outside' && <p className="muted">{t('gate.openFromTelegram')}</p>}
       {phase === 'banned' && <p className="error-text">{t('gate.banned')}</p>}

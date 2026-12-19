@@ -8,6 +8,9 @@ import { useNow } from '../hooks';
 import { haptic } from '../telegram';
 import { playEffect, playNumber, setSoundEnabled, soundEnabled } from '../audio';
 import BingoCard from '../components/BingoCard';
+import CallWheel from '../components/CallWheel';
+import WalletPill from '../components/WalletPill';
+import { IconBack, IconLock, IconSound } from '../components/Icons';
 
 const initial = { state: null, mine: null, result: null, cancelled: null, error: null };
 
@@ -160,7 +163,6 @@ export default function Room() {
 
   const { state, mine, result, cancelled, error } = s;
   const round = state && state.round;
-  const total = me.user.mainCents + me.user.bonusCents;
 
   let body;
   if (error) body = <div className="center-msg"><p className="error-text">{error}</p><Link className="btn" to="/">{t('common.back')}</Link></div>;
@@ -175,13 +177,13 @@ export default function Room() {
   return (
     <div className="room">
       <header className="room-header">
-        <button className="icon-btn" onClick={() => navigate('/')} aria-label={t('common.back')}>‹</button>
+        <button className="icon-btn" onClick={() => navigate('/')} aria-label={t('common.back')}><IconBack /></button>
         <div className="room-title">
           <strong>{state ? state.name : '…'}</strong>
           {state && <span className={`badge mode-${state.mode}`}>{t(state.mode === 'strict' ? 'lobby.strict' : 'lobby.easy')}</span>}
         </div>
-        <span className="balance-mini">{birr(total)}</span>
-        <button className="icon-btn" onClick={toggleSound} aria-label={t('room.sound')}>{sound ? '🔊' : '🔇'}</button>
+        <WalletPill compact avatar={false} />
+        <button className="icon-btn" onClick={toggleSound} aria-label={t('room.sound')}><IconSound off={!sound} /></button>
       </header>
       {body}
     </div>
@@ -276,23 +278,11 @@ function PickView({ state, mine, t, onToggle, onAuto }) {
   );
 }
 
-function Ball({ number, size = 'md' }) {
-  if (!number) return <div className={`ball ball-${size} ball-empty`}>–</div>;
-  const letter = letterFor(number);
-  return (
-    <div className={`ball ball-${size} letter-${letter}`}>
-      <span className="ball-letter">{letter}</span>
-      <span className="ball-num">{number}</span>
-    </div>
-  );
-}
-
 function GameView({ state, mine, t, onClaim, onAuto }) {
   const now = useNow(250);
   const round = state.round;
   const called = useMemo(() => new Set(round.called), [round.called]);
   const last = round.called[round.called.length - 1];
-  const recent = round.called.slice(-6, -1).reverse();
   const cards = mine ? mine.cards : [];
   const manual = state.mode === 'strict' && mine && !mine.autoClaim && cards.length < state.autoRequiredFrom;
   const windowOpen = round.claimWindowEndsAt && round.claimWindowEndsAt > now;
@@ -300,22 +290,15 @@ function GameView({ state, mine, t, onClaim, onAuto }) {
   return (
     <div className="game">
       <div className="game-top">
-        <Ball number={last} size="lg" />
-        <div className="game-top-right">
-          <div className="stats-grid four">
-            <StatBox label={t('room.prize')} value={birr(round.prizeCents)} accent />
-            <StatBox label={t('room.players')} value={round.playerCount} />
-            <StatBox label={t('room.cartelas')} value={round.cardCount} />
-            <StatBox label={t('room.call')} value={`${round.called.length}/75`} />
-          </div>
-          <div className="recent">
-            <span className="muted tiny">{t('room.lastBalls')}</span>
-            <div className="recent-balls">
-              {recent.length ? recent.map(n => <Ball key={n} number={n} size="sm" />) : <span className="muted small">{t('room.waitingFirst')}</span>}
-            </div>
-          </div>
+        <CallWheel called={round.called} />
+        <div className="stats-grid two">
+          <StatBox label={t('room.prize')} value={birr(round.prizeCents)} accent />
+          <StatBox label={t('room.call')} value={`${round.called.length}/75`} />
+          <StatBox label={t('room.players')} value={round.playerCount} />
+          <StatBox label={t('room.cartelas')} value={round.cardCount} />
         </div>
       </div>
+      {!last && <p className="muted small center">{t('room.waitingFirst')}</p>}
 
       {windowOpen && <div className="claim-banner">🎉 {t('room.claimWindow')}</div>}
 
@@ -333,7 +316,7 @@ function GameView({ state, mine, t, onClaim, onAuto }) {
 
         <div className="my-cards">
           {state.mode === 'strict' && cards.length > 0 && cards.length < state.autoRequiredFrom && (
-            <div className="mode-switch">
+            <div className="seg-tabs">
               <button className={!manual ? 'active' : ''} onClick={() => onAuto(true)}>{t('room.auto')}</button>
               <button className={manual ? 'active' : ''} onClick={() => onAuto(false)}>{t('room.manual')}</button>
             </div>
@@ -388,7 +371,7 @@ function ResultView({ result, mine, t }) {
         })}
       </div>
       <div className="card fairness">
-        <strong>🔒 {t('result.fair')}</strong>
+        <strong className="fair-title"><IconLock /> {t('result.fair')}</strong>
         <p className="muted tiny">{t('result.seedHash')}</p>
         <code className="hash">{result.seedHash}</code>
         <p className="muted tiny">{t('result.seed')}</p>
