@@ -156,6 +156,11 @@ function createBot() {
       for (const id of await staff.paymentRecipients()) {
         await bot.api.sendMessage(id, text, { reply_markup }).catch(e => console.error('[notify admin]', e.message));
       }
+    },
+    owners: async text => {
+      for (const id of config.adminTelegramIds) {
+        await bot.api.sendMessage(id, text).catch(e => console.error('[notify owner]', e.message));
+      }
     }
   });
 
@@ -174,7 +179,26 @@ function createBot() {
     return { queued: rows.length };
   }
 
-  async function launch(app) {
+  /**
+   * Connects the bot to Telegram. Never throws: if Telegram is unreachable or the token is wrong, the game
+   * and the mini app keep running and the bot retries every 30 seconds.
+   */
+  function launch(app) {
+    const production = config.publicUrl && config.env === 'production';
+    const path = '/telegram/webhook';
+    if (production) app.post(path, webhookCallback(bot, 'express', { secretToken: config.webhookSecret }));
+    const connect = async () => {
+      try {
+        await connectOnce(production, path);
+      } catch (error) {
+        console.error(`[bot] could not connect to Telegram (${error.message}); retrying in 30 s`);
+        setTimeout(connect, 30000).unref();
+      }
+    };
+    connect();
+  }
+
+  async function connectOnce(production, path) {
     await bot.init();
     if (!config.botUsername) config.botUsername = bot.botInfo.username;
     const commands = [
@@ -191,9 +215,7 @@ function createBot() {
         menu_button: { type: 'web_app', text: 'Play', web_app: { url: `${config.publicUrl}/` } }
       }).catch(e => console.error('[bot] setChatMenuButton', e.message));
     }
-    if (config.publicUrl && config.env === 'production') {
-      const path = '/telegram/webhook';
-      app.post(path, webhookCallback(bot, 'express', { secretToken: config.webhookSecret }));
+    if (production) {
       await bot.api.setWebhook(`${config.publicUrl}${path}`, {
         secret_token: config.webhookSecret,
         allowed_updates: ['message', 'callback_query']

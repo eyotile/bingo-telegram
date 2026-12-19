@@ -8,7 +8,9 @@ const notify = {
   /** (telegramId, text) */
   user: async () => {},
   /** (text, inlineButtons?: [{text, data}][]) */
-  admins: async () => {}
+  admins: async () => {},
+  /** (text) – owners only (ADMIN_TELEGRAM_IDS), for security alerts */
+  owners: async () => {}
 };
 
 function install(senders) {
@@ -25,5 +27,6 @@ module.exports = {
   notify,
   install,
   toUser: safe((...a) => notify.user(...a)),
-  toAdmins: safe((...a) => notify.admins(...a))
+  toAdmins: safe((...a) => notify.admins(...a)),
+  toOwners: safe((...a) => notify.owners(...a))
 };

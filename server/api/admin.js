@@ -16,8 +16,50 @@ const { validateCommissionSettings } = require('../game/commission');
 const { toCents, wrap } = require('./player');
 const staff = require('../services/staff');
 const reports = require('../services/reports');
+const notify = require('../notify');
 
 const ADMIN_TTL = 12 * 60 * 60;
+
+/**
+ * Password guessing limits. Wrong passwords are counted per IP address and in total over 15 minutes:
+ * 5 from one address, or 30 from everywhere, lock password sign-in until the oldest of them is 15 minutes
+ * old. Signing in from Telegram is not affected, so the owner is never locked out.
+ */
+const GUESS_WINDOW_MS = 15 * 60 * 1000;
+const MAX_GUESSES_PER_IP = 5;
+const MAX_GUESSES_TOTAL = 30;
+const guessLimiter = {
+  byIp: new Map(),
+  all: [],
+  alerted: 0,
+  prune(now) {
+    this.all = this.all.filter(t => now - t < GUESS_WINDOW_MS);
+    if (this.byIp.size > 5000) {
+      for (const [ip, list] of this.byIp) if (!list.some(t => now - t < GUESS_WINDOW_MS)) this.byIp.delete(ip);
+    }
+  },
+  /** Milliseconds until this address may try again, or 0. */
+  wait(ip, now = Date.now()) {
+    this.prune(now);
+    const mine = (this.byIp.get(ip) || []).filter(t => now - t < GUESS_WINDOW_MS);
+    this.byIp.set(ip, mine);
+    if (mine.length >= MAX_GUESSES_PER_IP) return GUESS_WINDOW_MS - (now - mine[mine.length - MAX_GUESSES_PER_IP]);
+    if (this.all.length >= MAX_GUESSES_TOTAL) return GUESS_WINDOW_MS - (now - this.all[this.all.length - MAX_GUESSES_TOTAL]);
+    return 0;
+  },
+  fail(ip, now = Date.now()) {
+    this.byIp.set(ip, [...(this.byIp.get(ip) || []), now]);
+    this.all.push(now);
+  },
+  succeed(ip) {
+    this.byIp.delete(ip);
+  },
+  reset() {
+    this.byIp.clear();
+    this.all = [];
+    this.alerted = 0;
+  }
+};
 
 function safeEqual(a, b) {
   const x = Buffer.from(String(a));
@@ -44,10 +86,28 @@ function adminRouter({ manager, broadcast }) {
       } catch { /* fall through */ }
       return res.status(403).json({ error: 'Not an admin.' });
     }
+    const ip = req.ip || 'unknown';
+    const waitMs = guessLimiter.wait(ip);
+    if (waitMs > 0) {
+      const minutes = Math.ceil(waitMs / 60000);
+      return res.status(429).json({
+        error: `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or open the admin page from Telegram.`,
+        code: 'LOCKED'
+      });
+    }
     if (!config.adminPassword || !password || !safeEqual(password, config.adminPassword)) {
+      guessLimiter.fail(ip);
       await new Promise(r => setTimeout(r, 800)); // slow down guessing
+      if (guessLimiter.wait(ip) > 0 && Date.now() - guessLimiter.alerted > GUESS_WINDOW_MS) {
+        guessLimiter.alerted = Date.now();
+        notify.toOwners(`⚠️ Admin password sign-in is locked for 15 minutes after repeated wrong passwords (last from ${ip}). If this wasn't you, change ADMIN_PASSWORD.`);
+      }
+      await audit('password', 'login.failed', { ip });
       return res.status(401).json({ error: 'Wrong password.' });
     }
+    guessLimiter.succeed(ip);
+    await audit('password', 'login.password', { ip });
+    notify.toOwners(`🔐 Someone signed in to the admin page with the password (from ${ip}). If this wasn't you or your staff, change ADMIN_PASSWORD now.`);
     res.json({ token: session.sign({ admin: 'password' }, ADMIN_TTL) });
   }));
 
@@ -407,4 +467,4 @@ async function saveRoom(id, body) {
   return rows[0];
 }
 
-module.exports = { adminRouter };
+module.exports = { adminRouter, guessLimiter };

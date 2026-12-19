@@ -333,14 +333,23 @@ function GameView({ state, mine, t, onClaim, onAuto }) {
                 title={t('room.cartela', { id: c.cardId })}
                 badge={c.disqualified ? <span className="badge badge-red">{t('room.disqualified')}</span> : null}
               />
-              {manual && !c.disqualified && (
-                <button className="btn bingo-btn" onClick={() => onClaim(c.cardId)}>{t('room.bingo')}</button>
-              )}
             </div>
           ))}
           <p className="muted tiny center">{state.mode === 'strict' ? (manual ? t('room.strictRules') : t('room.strictAuto')) : t('room.easyRules')}</p>
         </div>
       </div>
+
+      {/* Pinned to the bottom of the screen, so the button is in reach the moment a number completes a line,
+          even on small phones where the cartelas sit below the called-numbers board. */}
+      {manual && cards.some(c => !c.disqualified) && (
+        <div className={`claim-dock ${windowOpen ? 'hot' : ''}`}>
+          {cards.filter(c => !c.disqualified).map(c => (
+            <button key={c.cardId} className="btn bingo-btn" disabled={!last} onClick={() => onClaim(c.cardId)}>
+              {t('room.bingo')}{cards.length > 1 && <small> #{c.cardId}</small>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

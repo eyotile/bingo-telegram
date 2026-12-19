@@ -775,3 +775,21 @@ details summary { cursor: pointer; }
   .admin-who { gap: 6px; }
   .admin-who .btn { white-space: nowrap; padding: 8px 10px; }
 }
+
+/* ---------- BINGO claim dock (strict rooms, manual claiming) ---------- */
+.claim-dock {
+  position: sticky; bottom: calc(8px + var(--safe-bottom)); z-index: 30;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;
+  padding: 8px; border-radius: 20px; border: 1px solid var(--line);
+  background: rgba(18, 3, 4, .82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, .45);
+}
+.claim-dock .bingo-btn { min-height: 52px; }
+.claim-dock .bingo-btn small { font-size: 12px; letter-spacing: 0; opacity: .85; }
+.claim-dock.hot .bingo-btn { animation: dock-pulse .8s ease-in-out infinite alternate; }
+.bingo-btn:disabled { opacity: .4; box-shadow: none; animation: none; }
+@keyframes dock-pulse { from { transform: scale(1); } to { transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { .claim-dock.hot .bingo-btn { animation: none; } }
+@media (max-width: 380px) {
+  .game-body .my-cards { order: -1; }
+}

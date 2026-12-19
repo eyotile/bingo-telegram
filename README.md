@@ -63,6 +63,8 @@ and anyone with `ADMIN_PASSWORD`. Owners add staff in **Staff** by Telegram ID:
 | cashier | approve or reject deposits and withdrawals, look up players; gets the payment alerts in Telegram |
 
 The role is checked on every request, so removing or demoting someone takes effect at once.
+Password sign-in locks for 15 minutes after 5 wrong passwords from one address (or 30 in total); signing in
+from Telegram still works. Owners get a Telegram message for every password sign-in and every lockout.
 
 - **Reports:** profit, fees, bets, prizes, agent commission, bonuses, deposits and withdrawals per day,
   week or month (Addis Ababa time), with charts and a table.
@@ -85,12 +87,14 @@ The role is checked on every request, so removing or demoting someone takes effe
 1. Push this folder to a GitHub repository.
 2. In Render: **New → Blueprint**, pick the repository. `render.yaml` creates the web service and the
    Postgres database, and generates the secrets.
-3. Fill in `BOT_TOKEN`, `ADMIN_TELEGRAM_IDS`, `ADMIN_PASSWORD`, `BRAND_NAME`, and optionally
+3. Fill in `BOT_TOKEN`, `ADMIN_TELEGRAM_IDS`, `ADMIN_PASSWORD` (12+ characters, or leave it empty and sign in from Telegram), `BRAND_NAME`, and optionally
    `SUPPORT_USERNAME` and `CHANNEL_USERNAME`.
 4. When it is live, the server sets the bot's webhook, commands and the **Play** menu button by itself
    (it uses the service URL Render provides). Open your bot and send `/start`.
 
 Use the Starter plan or above and a single instance: free instances sleep, which stops the game and the bot.
+Deploys are safe: only the process holding a database lock runs the rooms. A new instance waits until the old
+one has refunded its open rounds and stopped, then takes over (a few seconds without games during a deploy).
 
 ### 3. Configure deposits
 1. Open `https://<your-service>/#/admin`, sign in with `ADMIN_PASSWORD` → **Settings**:
@@ -129,9 +133,9 @@ createdb bingo_test        # once
 npm test
 ```
 
-46 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
+52 tests cover the cartelas, winning patterns, the fair draw, Telegram login verification, full rounds in
 both modes, disqualification, ties, agent commission, crash recovery, deposits with SMS matching,
-withdrawals, the bot handlers, the HTTP API, live Socket.IO play, staff roles and the money check. Each test checks that every wallet balance equals
+withdrawals, the bot handlers, the HTTP API, live Socket.IO play, staff roles, the money check, deploy overlap, database outages and the admin lockout. Each test checks that every wallet balance equals
 the sum of its ledger rows.
 
 ## Before you launch

@@ -36,6 +36,7 @@ class RoomEngine {
     this.queue = Promise.resolve();
     this.stopped = false;
     this.nextRoundAt = null;
+    this.failRetryMs = 10000;
   }
 
   // ---------- plumbing ----------
@@ -56,14 +57,26 @@ class RoomEngine {
 
   async fail(error) {
     this.log.error(`[room ${this.roomId}] ${error.stack || error}`);
-    // Protect players' money first: refund whatever is in flight, then start over.
+    // Protect players' money first: refund whatever is in flight, then start over. If the refund itself
+    // fails (database down), keep the round and try again until it succeeds; never drop it, or the
+    // stakes would stay taken until the next restart.
     try {
       await this.run(() => this.cancelRound('error'));
     } catch (inner) {
-      this.log.error(`[room ${this.roomId}] could not cancel round: ${inner.stack || inner}`);
-      this.round = null;
-      this.schedule(10000, () => this.newRound());
+      this.log.error(`[room ${this.roomId}] could not cancel round, retrying in ${this.failRetryMs / 1000} s: ${inner.message || inner}`);
+      this.schedule(this.failRetryMs, () => this.cancelRound('error'));
     }
+  }
+
+  /** Tells players the round they were in was stopped and refunded (after the game lock was lost). */
+  announceInterrupted() {
+    const round = this.round;
+    if (!round || (round.status !== 'selecting' && round.status !== 'playing')) return;
+    round.status = 'cancelled';
+    this.emitter.toRoom(this.roomId, 'round_cancelled', {
+      roomId: this.roomId, roundId: round.id, reason: 'server_restart', seed: round.seed, seedHash: round.seedHash
+    });
+    for (const userId of this.playersOf(round)) this.onBalance(userId);
   }
 
   stop() {
@@ -150,13 +163,14 @@ class RoomEngine {
       return;
     }
     const { potCents, feePercent, feeCents, prizeCents } = this.estimate(round);
-    Object.assign(round, { status: 'playing', potCents, feePercent, feeCents, prizeCents });
-    await db.query(
+    const { rowCount } = await db.query(
       `UPDATE rounds SET status = 'playing', started_at = now(), card_count = $2, player_count = $3,
          pot_cents = $4, fee_percent = $5, fee_cents = $6, prize_cents = $7
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'selecting'`,
       [round.id, round.cards.size, players.size, potCents, feePercent, feeCents, prizeCents]
     );
+    if (!rowCount) throw new GameError('ROUND_GONE', `Round ${round.id} was closed elsewhere`);
+    Object.assign(round, { status: 'playing', potCents, feePercent, feeCents, prizeCents });
     this.broadcastState();
     this.schedule(FIRST_CALL_DELAY_MS, () => this.callNext());
   }
@@ -217,32 +231,47 @@ class RoomEngine {
     const called = new Set(round.called);
     const lastNumber = round.called[round.called.length - 1];
 
-    const result = await db.tx(async client => {
-      const paid = [];
-      for (const cardId of winners) {
-        const entry = round.cards.get(cardId);
-        await client.query(`UPDATE bets SET status = 'won', win_cents = $2 WHERE id = $1`, [entry.betId, shareCents]);
-        if (shareCents > 0) {
-          await wallet.move(client, {
-            userId: entry.userId, wallet: 'main', amountCents: shareCents,
-            kind: 'win', refType: 'round', refId: round.id
-          });
+    let result;
+    try {
+      result = await db.tx(async client => {
+        // Pay only a round that is still open in the database. If it was refunded in the meantime (by
+        // another instance's restart recovery), paying it too would hand out money nobody staked.
+        const { rows: [current] } = await client.query('SELECT status FROM rounds WHERE id = $1 FOR UPDATE', [round.id]);
+        if (!current || current.status !== 'playing') {
+          throw new GameError('ROUND_GONE', `Round ${round.id} is ${current ? current.status : 'missing'}; not paying it`);
         }
-        paid.push(entry.userId);
-      }
-      await client.query(
-        `UPDATE bets SET status = 'lost' WHERE round_id = $1 AND status = 'active'`, [round.id]
-      );
-      const agentIds = await this.payAgentCommissions(client, round, feeCents);
-      await client.query(
-        `UPDATE rounds SET status = 'finished', ended_at = now(), seed = $2, fee_cents = $3 WHERE id = $1`,
-        [round.id, round.seed, feeCents]
-      );
-      const { rows } = await client.query(
-        `SELECT id, first_name, username FROM users WHERE id = ANY($1::bigint[])`, [paid]
-      );
-      return { names: new Map(rows.map(r => [r.id, r])), agentIds };
-    });
+        const paid = [];
+        for (const cardId of winners) {
+          const entry = round.cards.get(cardId);
+          await client.query(`UPDATE bets SET status = 'won', win_cents = $2 WHERE id = $1`, [entry.betId, shareCents]);
+          if (shareCents > 0) {
+            await wallet.move(client, {
+              userId: entry.userId, wallet: 'main', amountCents: shareCents,
+              kind: 'win', refType: 'round', refId: round.id
+            });
+          }
+          paid.push(entry.userId);
+        }
+        await client.query(
+          `UPDATE bets SET status = 'lost' WHERE round_id = $1 AND status = 'active'`, [round.id]
+        );
+        const agentIds = await this.payAgentCommissions(client, round, feeCents);
+        await client.query(
+          `UPDATE rounds SET status = 'finished', ended_at = now(), seed = $2, fee_cents = $3 WHERE id = $1`,
+          [round.id, round.seed, feeCents]
+        );
+        const { rows } = await client.query(
+          `SELECT id, first_name, username FROM users WHERE id = ANY($1::bigint[])`, [paid]
+        );
+        return { names: new Map(rows.map(r => [r.id, r])), agentIds };
+      });
+    } catch (error) {
+      if (error.code !== 'ROUND_GONE') throw error;
+      this.log.error(`[room ${this.roomId}] ${error.message}`);
+      this.announceInterrupted();
+      this.scheduleNextRound();
+      return;
+    }
 
     round.status = 'finished';
     const winnerList = winners.map(cardId => {
@@ -337,6 +366,10 @@ class RoomEngine {
       }
       const autoClaim = this.autoFor(round, user.id, mine + 1);
       const entry = await db.tx(async client => {
+        const { rows: [open] } = await client.query(
+          `SELECT 1 FROM rounds WHERE id = $1 AND status = 'selecting' FOR SHARE`, [round.id]
+        );
+        if (!open) throw new GameError('SELECTION_CLOSED', 'Selection time is over. Wait for the next round.');
         const { rows } = await client.query(
           `INSERT INTO bets (round_id, user_id, card_id, amount_cents, auto_claim)
            VALUES ($1, $2, $3, $4, $5) RETURNING id`,
@@ -555,6 +588,9 @@ function publicUserRef(userId) {
 /** Refunds all live bets of a round and marks it cancelled. Safe to call for any unfinished round. */
 async function refundRound(roundId, reason, seed = null) {
   return db.tx(async client => {
+    // Lock the round first (settle does the same), so a refund and a payout can never both happen.
+    const { rows: [round] } = await client.query('SELECT status FROM rounds WHERE id = $1 FOR UPDATE', [roundId]);
+    if (!round || round.status === 'finished' || round.status === 'cancelled') return [];
     const { rows } = await client.query(
       `SELECT id, user_id, amount_cents, from_bonus_cents FROM bets
         WHERE round_id = $1 AND status IN ('active', 'disqualified') FOR UPDATE`,

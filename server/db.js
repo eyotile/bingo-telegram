@@ -10,13 +10,22 @@ types.setTypeParser(20, value => Number(value));
 
 let pool = null;
 
+/** Connection settings, also used for the game loop's own lock connection. */
+function clientConfig() {
+  return {
+    connectionString: config.databaseUrl,
+    ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+    connectionTimeoutMillis: 5000,
+    keepAlive: true
+  };
+}
+
 function getPool() {
   if (!pool) {
-    pool = new Pool({
-      connectionString: config.databaseUrl,
-      ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
-      max: 10
-    });
+    pool = new Pool({ ...clientConfig(), max: 10 });
+    // An idle connection dropped by the server (database restart, network blip) must not crash the
+    // process: pg emits 'error' on the pool, and an unhandled 'error' event kills Node.
+    pool.on('error', error => console.error('[db] connection lost:', error.message));
   }
   return pool;
 }
@@ -65,4 +74,4 @@ async function close() {
   }
 }
 
-module.exports = { getPool, query, tx, migrate, close };
+module.exports = { getPool, clientConfig, query, tx, migrate, close };

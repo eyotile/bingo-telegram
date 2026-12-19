@@ -1,5 +1,7 @@
 'use strict';
 
+const db = require('./db');
+
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -45,7 +47,16 @@ function createApp(options = {}) {
   });
   realtime.attach(manager);
 
-  app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // Render's health check: fails while the database is unreachable. `game` is false on an instance that
+  // is waiting for another one to hand over the game loop (during a deploy).
+  app.get('/healthz', async (req, res) => {
+    try {
+      await db.query('SELECT 1');
+      res.json({ ok: true, game: manager.running });
+    } catch (error) {
+      res.status(503).json({ ok: false, error: 'database unreachable' });
+    }
+  });
   app.use('/api/admin', adminRouter({ manager, broadcast: options.broadcast }));
   app.use('/api', playerRouter({ manager }));
 

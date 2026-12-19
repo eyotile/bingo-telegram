@@ -56,6 +56,9 @@ function assertProductionConfig() {
   if (!config.sessionSecret || config.sessionSecret.length < 32) missing.push('SESSION_SECRET (32+ chars)');
   if (!config.webhookSecret) missing.push('WEBHOOK_SECRET');
   if (missing.length) throw new Error(`Missing production settings: ${missing.join(', ')}`);
+  if (config.adminPassword && config.adminPassword.length < 12) {
+    throw new Error('ADMIN_PASSWORD must be at least 12 characters, or leave it empty and sign in to the admin page from Telegram');
+  }
   if (config.devAuth) throw new Error('DEV_AUTH must not be enabled in production');
 }
 
