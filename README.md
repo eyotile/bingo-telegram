@@ -92,7 +92,10 @@ from Telegram still works. Owners get a Telegram message for every password sign
 4. When it is live, the server sets the bot's webhook, commands and the **Play** menu button by itself
    (it uses the service URL Render provides). Open your bot and send `/start`.
 
-Use the Starter plan or above and a single instance: free instances sleep, which stops the game and the bot.
+`render.yaml` starts on Render's **free** plans, for testing. The free web service sleeps after 15 minutes
+with no visitors (open rounds are refunded) and takes about a minute to wake on the next message or visit.
+The free database is deleted after its trial period. Before taking real money, switch the web service to
+`starter` and the database to `basic-256mb` in `render.yaml` and push. Always run a single instance.
 Deploys are safe: only the process holding a database lock runs the rooms. A new instance waits until the old
 one has refunded its open rounds and stopped, then takes over (a few seconds without games during a deploy).
 

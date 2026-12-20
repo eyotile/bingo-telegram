@@ -1,12 +1,14 @@
 # Render Blueprint: one web service (API + live game + bot webhook + mini app) and one Postgres.
-# The game keeps live rounds in memory, so run exactly ONE instance. Don't use the free plan:
-# it sleeps when idle, which stops the rooms and the bot.
+# The game keeps live rounds in memory, so run exactly ONE instance.
+# FREE PLAN (for testing): the web service sleeps after 15 minutes with no visitors and takes
+# about a minute to wake; open rounds are refunded when it stops. The free database EXPIRES
+# 30 days after creation. Before real money, change both plans (web: starter, db: basic-256mb).
 services:
   - type: web
     name: bingo
     runtime: node
     region: frankfurt # closest Render region to Ethiopia
-    plan: starter
+    plan: free
     numInstances: 1
     buildCommand: npm ci && npm run build
     startCommand: npm start
@@ -41,7 +43,7 @@ services:
 
 databases:
   - name: bingo-db
-    plan: basic-256mb
+    plan: free
     region: frankfurt # same region as the web service
     databaseName: bingo
     user: bingo
