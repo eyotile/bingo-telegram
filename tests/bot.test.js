@@ -166,3 +166,20 @@ test('with the mini app online, /start is one Play button and the chat asks noth
   await telegram.bot.handleUpdate(command(2, '/play'));
   assert.ok(sentTexts().at(-1).payload.reply_markup.inline_keyboard.flat()[0].web_app);
 });
+
+test('/admin opens the dashboard for the owner only', async t => {
+  const { config } = require('../server/config');
+  const saved = config.publicUrl;
+  config.publicUrl = 'https://bingo.example';
+  t.after(() => { config.publicUrl = saved; });
+
+  await telegram.bot.handleUpdate(command(999, '/admin')); // 999 is in ADMIN_TELEGRAM_IDS
+  const owner = sentTexts().at(-1).payload;
+  assert.match(owner.text, /Owner dashboard/);
+  assert.equal(owner.reply_markup.inline_keyboard.flat()[0].web_app.url, 'https://bingo.example/#/admin');
+
+  await telegram.bot.handleUpdate(command(5, '/admin'));
+  const player = sentTexts().at(-1).payload;
+  assert.doesNotMatch(player.text, /dashboard/i);
+  assert.ok(!player.reply_markup.inline_keyboard.flat()[0].web_app.url.includes('admin'));
+});

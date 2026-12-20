@@ -97,6 +97,14 @@ function createBot() {
     return ctx.reply(label, { reply_markup: new InlineKeyboard().webApp(label, appUrl(path)) });
   };
   bot.command('play', openApp(''));
+  // Owner and staff open the dashboard from the chat; everyone else just gets the Play button.
+  bot.command('admin', async ctx => {
+    if (ctx.chat.type !== 'private') return;
+    const role = await staff.roleForTelegramId(ctx.from.id);
+    if (!role || !config.publicUrl) return openApp('')(ctx);
+    const label = role === 'owner' ? '🛠 Owner dashboard' : '🛠 Staff panel';
+    return ctx.reply(`${label} · ${role}`, { reply_markup: new InlineKeyboard().webApp(label, appUrl('admin')) });
+  });
   bot.command('deposit', openApp('wallet/deposit'));
   bot.command('withdraw', openApp('wallet/withdraw'));
 
@@ -244,6 +252,11 @@ function createBot() {
       { command: 'language', description: 'Language' }
     ];
     await bot.api.setMyCommands(commands).catch(e => console.error('[bot] setMyCommands', e.message));
+    // Owners also see /admin in their own chat's command menu.
+    for (const chat_id of config.adminTelegramIds) {
+      await bot.api.setMyCommands([{ command: 'admin', description: 'Owner dashboard' }, ...commands], { scope: { type: 'chat', chat_id } })
+        .catch(e => console.error('[bot] setMyCommands owner', e.message));
+    }
     // What a new visitor sees in the empty chat before pressing Start, and on the bot's profile.
     const descriptions = {
       '': [`🏠 ${config.brandName} Bingo · live Bingo with real players.\n\nPress START, then ▶️ PLAY.\nSTART ይጫኑ፣ ከዚያ ▶️ PLAY ይጫኑ።`, `▶️ ${config.brandName} Bingo · Tap Open / PLAY to start`],

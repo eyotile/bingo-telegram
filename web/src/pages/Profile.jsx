@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useApp, useToast } from '../store';
 import { birr, date } from '../format';
@@ -9,6 +10,7 @@ import { VOICES, numberUrl, setSoundEnabled, soundEnabled } from '../audio';
 export default function Profile() {
   const { t, me, config, updateUser, refreshMe } = useApp();
   const toast = useToast();
+  const navigate = useNavigate();
   const [friends, setFriends] = useState(null);
   const [sound, setSound] = useState(soundEnabled());
   const { user, referrals, inviteLink } = me;
@@ -50,6 +52,12 @@ export default function Profile() {
           <div className="muted tiny">{t('profile.memberSince', { date: date(user.createdAt) })}</div>
         </div>
       </div>
+
+      {me.staffRole && (
+        <button className="btn btn-primary btn-block" onClick={() => navigate('/admin')}>
+          🛠 {me.staffRole === 'owner' ? t('profile.ownerDashboard') : t('profile.staffPanel')}
+        </button>
+      )}
 
       <div className="card invite-card">
         <h3>🎁 {t('profile.inviteTitle')}</h3>

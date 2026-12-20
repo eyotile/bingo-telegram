@@ -52,7 +52,8 @@ There are no fake players and no way for an admin to choose a winner.
 ## Owner dashboard and staff
 
 Open `/#/admin`. Owners are the Telegram IDs in `ADMIN_TELEGRAM_IDS` (signed in automatically inside Telegram)
-and anyone with `ADMIN_PASSWORD`. Owners add staff in **Staff** by Telegram ID:
+and anyone with `ADMIN_PASSWORD`. Inside Telegram, owners and staff get there from the mini app's
+**Profile → 🛠 Owner dashboard** button (only they see it) or by sending `/admin` to the bot; **🎮 Game** goes back. Owners add staff in **Staff** by Telegram ID:
 
 | Role | Can |
 |---|---|

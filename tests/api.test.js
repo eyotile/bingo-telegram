@@ -194,3 +194,10 @@ test('round verification endpoint', async () => {
   assert.equal(done.body.hashMatches, true);
   assert.equal(done.body.callsMatch, true);
 });
+
+test('/api/me tells the owner and staff they can open the dashboard, and nobody else', async () => {
+  const owner = await api('POST', '/api/auth/telegram', { body: { initData: initDataFor({ id: 999, first_name: 'Owner' }) } });
+  assert.equal((await api('GET', '/api/me', { token: owner.body.token })).body.staffRole, 'owner');
+  const player = await api('POST', '/api/auth/telegram', { body: { initData: initDataFor({ id: 520, first_name: 'P' }) } });
+  assert.equal((await api('GET', '/api/me', { token: player.body.token })).body.staffRole, null);
+});

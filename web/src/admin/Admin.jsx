@@ -125,6 +125,7 @@ function AdminShell({ onLogout }) {
           <div className="admin-who">
             <span className="small">{me.name}</span>
             <span className={`chip role-${me.role}`}>{me.role}</span>
+            <button className="btn btn-small" onClick={() => navigate('/')}>🎮 Game</button>
             <button className="btn btn-small" onClick={onLogout}>Sign out</button>
           </div>
         </header>

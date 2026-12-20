@@ -6,6 +6,7 @@ const { config } = require('../config');
 const session = require('../session');
 const { verifyInitData } = require('../telegramAuth');
 const users = require('../services/users');
+const staff = require('../services/staff');
 const deposits = require('../services/deposits');
 const withdrawals = require('../services/withdrawals');
 const { getSettings } = require('../settings');
@@ -131,9 +132,12 @@ function playerRouter({ manager }) {
   router.use(wrap(requireUser));
 
   router.get('/me', wrap(async (req, res) => {
-    const [stats, referrals] = await Promise.all([users.stats(req.user.id), users.referralSummary(req.user.id)]);
+    const [stats, referrals, staffRole] = await Promise.all([
+      users.stats(req.user.id), users.referralSummary(req.user.id), staff.roleForTelegramId(req.user.telegram_id)
+    ]);
     const inviteLink = users.inviteUrl(req.user.ref_code);
-    res.json({ user: users.publicUser(req.user), stats, referrals, inviteLink });
+    // staffRole only decides whether the mini app shows the dashboard button; the dashboard checks again itself.
+    res.json({ user: users.publicUser(req.user), stats, referrals, inviteLink, staffRole });
   }));
 
   router.patch('/me', wrap(async (req, res) => {
