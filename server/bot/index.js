@@ -1,6 +1,7 @@
 'use strict';
 
 const { Bot, InlineKeyboard, Keyboard, webhookCallback } = require('grammy');
+const crypto = require('crypto');
 const { config } = require('../config');
 const db = require('../db');
 const users = require('../services/users');
@@ -183,10 +184,14 @@ function createBot() {
    * Connects the bot to Telegram. Never throws: if Telegram is unreachable or the token is wrong, the game
    * and the mini app keep running and the bot retries every 30 seconds.
    */
+  // Telegram allows only A-Z, a-z, 0-9, _ and - in the webhook secret, and generated secrets
+  // (for example Render's) can contain + / =. Send a hex digest of the configured secret instead.
+  const telegramSecret = crypto.createHash('sha256').update(String(config.webhookSecret)).digest('hex');
+
   function launch(app) {
     const production = config.publicUrl && config.env === 'production';
     const path = '/telegram/webhook';
-    if (production) app.post(path, webhookCallback(bot, 'express', { secretToken: config.webhookSecret }));
+    if (production) app.post(path, webhookCallback(bot, 'express', { secretToken: telegramSecret }));
     const connect = async () => {
       try {
         await connectOnce(production, path);
@@ -217,7 +222,7 @@ function createBot() {
     }
     if (production) {
       await bot.api.setWebhook(`${config.publicUrl}${path}`, {
-        secret_token: config.webhookSecret,
+        secret_token: telegramSecret,
         allowed_updates: ['message', 'callback_query']
       });
       console.log('[bot] webhook set');
