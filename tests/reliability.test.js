@@ -1,6 +1,6 @@
 'use strict';
 
-const { db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder } = require('./helpers');
+const { db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder, playToEnd } = require('./helpers');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { RoomEngine, refundRound } = require('../server/game/RoomEngine');
@@ -50,7 +50,7 @@ test('a round refunded elsewhere is never paid as well (deploy overlap)', async 
   // A second instance starts and refunds the round this one is still playing ...
   await refundRound(engine.round.id, 'server_restart');
   // ... then this instance reaches a winner. It must not pay.
-  for (let i = 0; i < 80 && engine.round.status === 'playing'; i++) await engine.run(() => engine.callNext());
+  await playToEnd(engine);
 
   assert.equal(engine.round.status, 'cancelled');
   assert.equal(rec.of('round_result').length, 0, 'no winner announced');

@@ -17,14 +17,12 @@ A live, multi-room bingo game that runs inside Telegram, with a fair, verifiable
 3. **Playing.** The server calls a ball every 4 s. Pot = cartelas × stake; the house keeps the room's
    commission (same commission modes and presets as the desktop app); the rest is the prize.
 4. **Winning lines** are set per room: any row, column, diagonal, and optionally the four corners.
-5. Two room modes:
-   - **Easy**: fully automatic. After each ball the server checks every cartela; everyone who completes
-     a line on the same ball shares the prize equally.
-   - **Strict**: players press BINGO themselves. A claim must come before the next ball (the
-     "last-number rule"); a late or wrong claim **disqualifies** that cartela. Auto-BINGO is optional
-     with 1–2 cartelas and required from 3. After the first valid claim the server waits 2.5 s for
-     other claims on the same ball, then splits the prize.
-6. If all 75 balls are called and nobody wins (strict rooms only), every stake is refunded.
+5. Every room is played by hand. Nothing is marked or claimed for the player: they tap the called numbers
+   on their cartela to tick them and press **BINGO** when a line is complete. A claim counts only for
+   numbers the player ticked that were really called, and must come before the next ball (the
+   "last-number rule"); a late or wrong claim **disqualifies** that cartela. After the first valid claim
+   the server waits 2.5 s for other claims on the same ball, then splits the prize equally.
+6. If all 75 balls are called and nobody claims a BINGO, every stake is refunded.
 7. If the server restarts mid-round, that round is cancelled and every stake is refunded on startup.
 
 ### Fairness (provably fair draw)
@@ -129,7 +127,7 @@ is submitted twice, the cashiers are warned. A family member paying for a player
 the payer pattern against a real SMS too; you can turn the check off in Settings (not recommended).
 
 ### 4. Rooms
-Admin → **Rooms**: stake, Easy/Strict, winning lines, timers, minimum players, cartelas per player,
+Admin → **Rooms**: stake, winning lines, timers, minimum players, cartelas per player,
 commission (preset / fixed % / auto-increase / custom ranges) and on/off. Changes apply from the next round.
 
 ## Run locally

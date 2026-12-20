@@ -190,23 +190,8 @@ class RoomEngine {
       roomId: this.roomId, roundId: round.id, number, letter: letterFor(number), index: round.called.length
     });
 
-    const called = new Set(round.called);
-    for (const [cardId, entry] of round.cards) {
-      if (entry.disqualified) continue;
-      const auto = round.mode === 'easy' || round.autoByUser.get(entry.userId) !== false;
-      if (!auto) continue;
-      const { status } = claimStatus(getCard(cardId), called, number, round.patterns);
-      if (status === 'fresh') round.claims.add(cardId);
-    }
-
-    if (round.claims.size) {
-      if (round.mode === 'easy') {
-        await this.settle();
-      } else {
-        this.openClaimWindow();
-      }
-      return;
-    }
+    // Every room is played by hand: players tick the called numbers on their cartelas and press BINGO.
+    // Nothing is claimed for them, so the next ball simply follows after the call interval.
     // After the last ball, give manual players one more interval to claim before ending.
     this.schedule(this.room.call_interval_ms, () => this.callNext());
   }
@@ -406,25 +391,17 @@ class RoomEngine {
     });
   }
 
-  setAutoClaim(user, enabled) {
-    return this.run(async () => {
-      const round = this.round;
-      if (!round || (round.status !== 'selecting' && round.status !== 'playing')) {
-        throw new GameError('NO_ROUND', 'No round is running.');
-      }
-      if (round.mode === 'easy') return this.myState(user.id); // always automatic
-      const count = [...round.cards.values()].filter(c => c.userId === user.id).length;
-      if (!enabled && count >= this.room.auto_required_from) {
-        throw new GameError('AUTO_REQUIRED', `Auto-BINGO is required with ${this.room.auto_required_from} or more cartelas.`, { n: this.room.auto_required_from });
-      }
-      round.autoByUser.set(user.id, Boolean(enabled));
-      await db.query('UPDATE bets SET auto_claim = $3 WHERE round_id = $1 AND user_id = $2', [round.id, user.id, Boolean(enabled)]);
-      return this.myState(user.id);
-    });
+  /** Auto-BINGO no longer exists: every room is played by hand. Kept so older app versions get a clear answer. */
+  setAutoClaim(user) {
+    return this.run(async () => this.myState(user.id));
   }
 
-  /** Manual BINGO claim (strict rooms). A wrong or late claim disqualifies the cartela. */
-  claim(user, cardId) {
+  /**
+   * BINGO claim. `marks` are the numbers the player ticked on this cartela; only ticked numbers that were
+   * really called count. The claim wins if a winning line made of those numbers uses the last ball.
+   * A claim without such a line, or one made after the next ball, disqualifies the cartela.
+   */
+  claim(user, cardId, marks) {
     return this.run(async () => {
       const round = this.round;
       if (!round || round.status !== 'playing' || !round.called.length) {
@@ -435,11 +412,14 @@ class RoomEngine {
       if (!entry || entry.userId !== user.id) throw new GameError('NOT_YOURS', 'That is not your cartela.');
       if (entry.disqualified) throw new GameError('DISQUALIFIED', 'This cartela was disqualified.');
       if (round.claims.has(cardId)) return { ok: true, cardId, status: 'accepted' };
-      // Easy rooms are fully automatic: the server already checks every cartela after each call.
-      if (round.mode === 'easy') return { ok: false, cardId, status: 'automatic' };
+      if (!Array.isArray(marks) || marks.length > 25 || !marks.every(Number.isInteger)) {
+        throw new GameError('BAD_MARKS', 'Send the numbers you ticked on this cartela.');
+      }
 
       const lastNumber = round.called[round.called.length - 1];
-      const { status } = claimStatus(getCard(cardId), new Set(round.called), lastNumber, round.patterns);
+      const called = new Set(round.called);
+      const ticked = new Set(marks.filter(n => called.has(n)));
+      const { status } = claimStatus(getCard(cardId), ticked, lastNumber, round.patterns);
       if (status === 'fresh') {
         round.claims.add(cardId);
         this.openClaimWindow();
@@ -453,10 +433,8 @@ class RoomEngine {
     });
   }
 
-  autoFor(round, userId, cardCount) {
-    if (round.mode === 'easy') return true;
-    if (cardCount >= this.room.auto_required_from) return true;
-    return round.autoByUser.has(userId) ? round.autoByUser.get(userId) : true;
+  autoFor() {
+    return false; // every cartela is played by hand
   }
 
   requireSelecting() {
@@ -510,12 +488,11 @@ class RoomEngine {
 
   myState(userId) {
     const round = this.round;
-    if (!round) return { roundId: null, cards: [], autoClaim: true };
+    if (!round) return { roundId: null, cards: [], autoClaim: false };
     const cards = [...round.cards.entries()]
       .filter(([, entry]) => entry.userId === userId)
       .map(([cardId, entry]) => ({ cardId, card: getCard(cardId), disqualified: entry.disqualified }));
-    const autoClaim = round.mode === 'easy' ? true : this.autoFor(round, userId, cards.length);
-    return { roundId: round.id, cards, autoClaim };
+    return { roundId: round.id, cards, autoClaim: false };
   }
 
   summary() {

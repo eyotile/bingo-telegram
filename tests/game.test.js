@@ -1,14 +1,14 @@
 'use strict';
 
-const { db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder, quietLog } = require('./helpers');
+const { db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder, quietLog, playToEnd } = require('./helpers');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { RoomEngine } = require('../server/game/RoomEngine');
 const { GameManager } = require('../server/game/GameManager');
 const { getCard, claimStatus } = require('../server/game/bingo');
 
-const EASY_ROOM = 1;   // 5 Birr, easy
-const STRICT_ROOM = 3; // 20 Birr, strict
+const EASY_ROOM = 1;   // 5 Birr
+const STRICT_ROOM = 3; // 20 Birr
 
 /** An engine whose timers never fire: the test drives every step. */
 function manualEngine(roomId, rec, opts = {}) {
@@ -22,17 +22,13 @@ async function feeOf(roundId) {
   return rows[0];
 }
 
-async function playToEnd(engine) {
-  for (let i = 0; i < 80 && engine.round.status === 'playing'; i++) {
-    if (engine.round.claimWindowEndsAt) await engine.run(() => engine.settle());
-    else await engine.run(() => engine.callNext());
-  }
-}
+/** The numbers on a cartela that have been called: what a player who ticks everything has ticked. */
+const ticked = (engine, cardId) => getCard(cardId).flat().filter(n => engine.round.called.includes(n));
 
 test.beforeEach(resetDb);
 test.after(() => db.close());
 
-test('easy room: full round pays the winner and conserves money', async () => {
+test('full round: players who tick and press BINGO are paid; money is conserved', async () => {
   const a = await createUser(1, { main: 10000 });
   const b = await createUser(2, { main: 5000, bonus: 300 });
   const rec = recorder();
@@ -136,8 +132,6 @@ async function strictSetup() {
   await engine.start();
   await engine.selectCard(a, 1);
   await engine.selectCard(b, 2);
-  await engine.setAutoClaim(a, false);
-  await engine.setAutoClaim(b, false);
   await engine.run(() => engine.closeSelection());
   return { a, b, rec, engine };
 }
@@ -145,7 +139,7 @@ async function strictSetup() {
 test('strict room: on-time manual claim wins', async () => {
   const { a, rec, engine } = await strictSetup();
   await callUntilFresh(engine, 1);
-  const res = await engine.claim(a, 1);
+  const res = await engine.claim(a, 1, ticked(engine, 1));
   assert.equal(res.status, 'accepted');
   assert.ok(rec.of('claim_window').length === 1);
   // No new balls during the claim window.
@@ -164,11 +158,11 @@ test('strict room: on-time manual claim wins', async () => {
 test('strict room: a false claim disqualifies the cartela', async () => {
   const { a, rec, engine } = await strictSetup();
   await engine.run(() => engine.callNext());
-  const res = await engine.claim(a, 1);
+  const res = await engine.claim(a, 1, ticked(engine, 1));
   assert.equal(res.status, 'disqualified');
   assert.equal(res.reason, 'no_bingo');
   assert.equal(rec.of('card_disqualified')[0].to, `user:${a.id}`);
-  await assert.rejects(engine.claim(a, 1), { code: 'DISQUALIFIED' });
+  await assert.rejects(engine.claim(a, 1, []), { code: 'DISQUALIFIED' });
   const bet = (await db.query('SELECT status FROM bets WHERE card_id = 1')).rows[0];
   assert.equal(bet.status, 'disqualified');
 });
@@ -180,44 +174,49 @@ test('strict room: claiming after the next ball is late and disqualifies', async
   // cartela, which makes a claim on time again; keep calling until it is genuinely late.)
   const isFresh = () => claimStatus(getCard(1), new Set(engine.round.called), engine.round.called.at(-1), engine.round.patterns).status === 'fresh';
   do { await engine.run(() => engine.callNext()); } while (isFresh());
-  const res = await engine.claim(a, 1);
+  const res = await engine.claim(a, 1, ticked(engine, 1));
   assert.equal(res.status, 'disqualified');
   assert.equal(res.reason, 'late');
 });
 
-test('strict room: Auto-BINGO is required from 3 cartelas and claims automatically', async () => {
-  const a = await createUser(1, { main: 20000 });
-  const b = await createUser(2, { main: 20000 });
-  const rec = recorder();
-  const engine = manualEngine(STRICT_ROOM, rec);
-  await engine.start();
-  await engine.selectCard(a, 1);
-  await engine.selectCard(a, 2);
-  await engine.selectCard(a, 3);
-  await assert.rejects(engine.setAutoClaim(a, false), { code: 'AUTO_REQUIRED' });
-  await engine.selectCard(b, 4);
-  await engine.setAutoClaim(b, false);
-  await engine.run(() => engine.closeSelection());
-  await playToEnd(engine);
-  const result = rec.of('round_result')[0]?.data;
-  // b never claims, so either a's auto cartela wins or nobody does and everyone is refunded.
-  if (result) assert.ok(result.winners.every(w => [1, 2, 3].includes(w.cardId)));
-  else assert.equal(rec.of('round_cancelled')[0].data.reason, 'no_winner');
-  await assertLedgerConsistent(assert);
-});
-
-test('easy room: manual claims are ignored, never disqualified', async () => {
+test('nothing is claimed automatically: without a BINGO the round runs out of balls and is refunded', async () => {
   const a = await createUser(1, { main: 5000 });
   const b = await createUser(2, { main: 5000 });
-  const engine = manualEngine(EASY_ROOM, recorder());
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec);
   await engine.start();
   await engine.selectCard(a, 1);
   await engine.selectCard(b, 2);
   await engine.run(() => engine.closeSelection());
-  await engine.run(() => engine.callNext());
-  const res = await engine.claim(a, 1);
-  assert.equal(res.status, 'automatic');
-  assert.equal(engine.round.cards.get(1).disqualified, false);
+  await playToEnd(engine, { claim: false });
+  assert.equal(engine.round.called.length, 75, 'every ball was called, no automatic winner');
+  assert.equal(rec.of('round_result').length, 0);
+  assert.equal(rec.of('round_cancelled')[0].data.reason, 'no_winner');
+  assert.deepEqual(await balances(a.id), { main: 5000, bonus: 0 });
+  assert.deepEqual(await balances(b.id), { main: 5000, bonus: 0 });
+  await assertLedgerConsistent(assert);
+});
+
+test('only ticked numbers count: a line with an unticked number is not a BINGO', async () => {
+  const { a, b, engine } = await strictSetup();
+  await callUntilFresh(engine, 1);
+  await assert.rejects(engine.claim(a, 1), { code: 'BAD_MARKS' }); // no ticks sent at all
+  const called = new Set(engine.round.called);
+  const last = engine.round.called.at(-1);
+  // Leave the last ball unticked: no complete ticked line can use it, so the claim is no BINGO.
+  const res = await engine.claim(a, 1, ticked(engine, 1).filter(n => n !== last));
+  assert.equal(res.status, 'disqualified');
+  assert.ok(['no_bingo', 'late'].includes(res.reason));
+  // Ticking numbers that were never called doesn't help either.
+  const uncalled = getCard(2).flat().filter(n => n && !called.has(n));
+  const res2 = await engine.claim(b, 2, uncalled);
+  assert.equal(res2.status, 'disqualified');
+});
+
+test('the old Auto-BINGO switch does nothing', async () => {
+  const { a, engine } = await strictSetup();
+  const mine = await engine.setAutoClaim(a, true);
+  assert.equal(mine.autoClaim, false);
 });
 
 test('ties split the prize equally; leftover santim stays with the house', async () => {

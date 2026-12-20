@@ -143,22 +143,29 @@ export default function Room() {
     else { haptic('error'); toast(errorText(t, reply), 'error'); }
   }, [s.mine, socket, roomId, toast, t]);
 
-  const setAuto = useCallback(async enabled => {
-    const reply = await emitAck(socket, 'set_auto', { roomId, enabled });
-    if (reply.ok) dispatch({ type: 'MINE', mine: reply.mine });
-    else toast(errorText(t, reply), 'error');
-  }, [socket, roomId, toast, t]);
+  // The numbers the player ticked on each cartela this round. Kept for the round, even if the app reloads.
+  const [ticks, toggleTick] = useTicks(s.mine && s.mine.roundId);
+  const calledNow = s.state && s.state.round ? s.state.round.called : null;
+  const tick = useCallback((cardId, n) => {
+    const already = (ticks[cardId] || []).includes(n);
+    if (!already && !(calledNow || []).includes(n)) {
+      haptic('error');
+      return toast(t('room.notCalled', { n }), 'error');
+    }
+    haptic('light');
+    toggleTick(cardId, n);
+  }, [ticks, calledNow, toggleTick, toast, t]);
 
   const claim = useCallback(async cardId => {
     haptic('heavy');
-    const reply = await emitAck(socket, 'claim', { roomId, cardId });
+    const reply = await emitAck(socket, 'claim', { roomId, cardId, marks: ticks[cardId] || [] });
     if (!reply.ok) return toast(errorText(t, reply), 'error');
     const r = reply.result;
     if (r.status === 'accepted') { haptic('success'); toast(t('room.claimAccepted'), 'success'); }
     else if (r.status === 'disqualified') {
       dispatch({ type: 'DISQUALIFIED', data: { roundId: s.mine.roundId, cardId } });
     }
-  }, [socket, roomId, toast, t, s.mine]);
+  }, [socket, roomId, toast, t, s.mine, ticks]);
 
   const toggleSound = () => { setSoundEnabled(!sound); setSound(!sound); };
 
@@ -171,8 +178,8 @@ export default function Room() {
   else if (!state.enabled || !round) body = <div className="center-msg"><p>{t('room.closed')}</p></div>;
   else if (result) body = <ResultView result={result} mine={mine} t={t} />;
   else if (cancelled) body = <CancelledView reason={cancelled.reason} t={t} />;
-  else if (round.status === 'selecting') body = <PickView state={state} mine={mine} t={t} onToggle={toggleCard} onAuto={setAuto} />;
-  else if (round.status === 'playing') body = <GameView state={state} mine={mine} t={t} onClaim={claim} onAuto={setAuto} />;
+  else if (round.status === 'selecting') body = <PickView state={state} mine={mine} t={t} onToggle={toggleCard} />;
+  else if (round.status === 'playing') body = <GameView state={state} mine={mine} t={t} onClaim={claim} ticks={ticks} onTick={tick} />;
   else body = <div className="center-msg"><div className="spinner" /><p className="muted">{t('room.waitingNext')}</p></div>;
 
   return (
@@ -181,7 +188,6 @@ export default function Room() {
         <button className="icon-btn" onClick={() => navigate('/')} aria-label={t('common.back')}><IconBack /></button>
         <div className="room-title">
           <strong>{state ? state.name : '…'}</strong>
-          {state && <span className={`badge mode-${state.mode}`}>{t(state.mode === 'strict' ? 'lobby.strict' : 'lobby.easy')}</span>}
         </div>
         <WalletPill compact avatar={false} />
         <button className="icon-btn" onClick={toggleSound} aria-label={t('room.sound')}><IconSound off={!sound} /></button>
@@ -200,25 +206,7 @@ function StatBox({ label, value, accent }) {
   );
 }
 
-function AutoToggle({ state, mine, t, onAuto }) {
-  if (state.mode !== 'strict' || !mine) return null;
-  const forced = mine.cards.length >= state.autoRequiredFrom;
-  const on = forced || mine.autoClaim;
-  return (
-    <div className="auto-row">
-      <label className="switch">
-        <input type="checkbox" checked={on} disabled={forced} onChange={e => onAuto(e.target.checked)} />
-        <span className="slider" />
-      </label>
-      <div>
-        <strong>{t('room.autoBingo')}</strong>
-        <p className="muted small">{forced ? t('room.autoRequired', { n: state.autoRequiredFrom }) : on ? t('room.strictAuto') : t('room.strictRules')}</p>
-      </div>
-    </div>
-  );
-}
-
-function PickView({ state, mine, t, onToggle, onAuto }) {
+function PickView({ state, mine, t, onToggle }) {
   const now = useNow(250);
   const round = state.round;
   const mineIds = useMemo(() => new Set(mine ? mine.cards.map(c => c.cardId) : []), [mine]);
@@ -247,7 +235,7 @@ function PickView({ state, mine, t, onToggle, onAuto }) {
         </span>
         <span className="muted small">{t('room.tapHint')}</span>
       </div>
-      <AutoToggle state={state} mine={mine} t={t} onAuto={onAuto} />
+      <p className="muted small tick-rules">✋ {t('room.tickRules')}</p>
       <div className="cartela-grid">
         {CARD_IDS.map(id => {
           const isMine = mineIds.has(id);
@@ -279,13 +267,12 @@ function PickView({ state, mine, t, onToggle, onAuto }) {
   );
 }
 
-function GameView({ state, mine, t, onClaim, onAuto }) {
+function GameView({ state, mine, t, onClaim, ticks, onTick }) {
   const now = useNow(250);
   const round = state.round;
   const called = useMemo(() => new Set(round.called), [round.called]);
   const last = round.called[round.called.length - 1];
   const cards = mine ? mine.cards : [];
-  const manual = state.mode === 'strict' && mine && !mine.autoClaim && cards.length < state.autoRequiredFrom;
   const windowOpen = round.claimWindowEndsAt && round.claimWindowEndsAt > now;
 
   return (
@@ -316,19 +303,14 @@ function GameView({ state, mine, t, onClaim, onAuto }) {
         </div>
 
         <div className="my-cards">
-          {state.mode === 'strict' && cards.length > 0 && cards.length < state.autoRequiredFrom && (
-            <div className="seg-tabs">
-              <button className={!manual ? 'active' : ''} onClick={() => onAuto(true)}>{t('room.auto')}</button>
-              <button className={manual ? 'active' : ''} onClick={() => onAuto(false)}>{t('room.manual')}</button>
-            </div>
-          )}
           {!cards.length && <div className="watching card">👀 {t('room.watching')}</div>}
           {cards.map(c => (
             <div key={c.cardId} className="my-card">
               <BingoCard
                 card={c.card}
                 called={called}
-                lastNumber={last}
+                marks={new Set(ticks[c.cardId] || [])}
+                onTick={c.disqualified ? null : n => onTick(c.cardId, n)}
                 size="sm"
                 dimmed={c.disqualified}
                 title={t('room.cartela', { id: c.cardId })}
@@ -336,13 +318,13 @@ function GameView({ state, mine, t, onClaim, onAuto }) {
               />
             </div>
           ))}
-          <p className="muted tiny center">{state.mode === 'strict' ? (manual ? t('room.strictRules') : t('room.strictAuto')) : t('room.easyRules')}</p>
+          {cards.length > 0 && <p className="muted tiny center">✋ {t('room.tickRules')}</p>}
         </div>
       </div>
 
       {/* Pinned to the bottom of the screen, so the button is in reach the moment a number completes a line,
           even on small phones where the cartelas sit below the called-numbers board. */}
-      {manual && cards.some(c => !c.disqualified) && (
+      {cards.some(c => !c.disqualified) && (
         <div className={`claim-dock ${windowOpen ? 'hot' : ''}`}>
           {cards.filter(c => !c.disqualified).map(c => (
             <button key={c.cardId} className="btn bingo-btn" disabled={!last} onClick={() => onClaim(c.cardId)}>
@@ -402,4 +384,24 @@ function CancelledView({ reason, t }) {
       <p className="muted small">{t('room.waitingNext')}</p>
     </div>
   );
+}
+
+/** Ticks per cartela for one round: { [cardId]: number[] }, saved in sessionStorage. */
+function useTicks(roundId) {
+  const key = roundId ? `ticks:${roundId}` : null;
+  const [ticks, setTicks] = useState({});
+  useEffect(() => {
+    if (!key) { setTicks({}); return; }
+    try { setTicks(JSON.parse(sessionStorage.getItem(key)) || {}); } catch { setTicks({}); }
+  }, [key]);
+  const toggle = useCallback((cardId, n) => {
+    setTicks(prev => {
+      const list = new Set(prev[cardId] || []);
+      if (list.has(n)) list.delete(n); else list.add(n);
+      const next = { ...prev, [cardId]: [...list] };
+      if (key) { try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* storage full or blocked */ } }
+      return next;
+    });
+  }, [key]);
+  return [ticks, toggle];
 }

@@ -419,7 +419,8 @@ function adminRouter({ manager, broadcast }) {
 const ROOM_FIELDS = {
   name: v => { const s = String(v || '').trim(); if (!s || s.length > 40) throw new Error('Name is required (max 40).'); return s; },
   stake_cents: v => { const c = toCents(v); if (!Number.isSafeInteger(c)) throw new Error('Stake must be a positive amount.'); return c; },
-  mode: v => { if (!['easy', 'strict'].includes(v)) throw new Error('Mode must be easy or strict.'); return v; },
+  // Every room is played by hand (tick and press BINGO); the old automatic "easy" mode is gone.
+  mode: v => { if (v !== 'strict') throw new Error('Every room is played by hand: mode must be strict.'); return v; },
   patterns: v => JSON.stringify(normalizePatterns(v)),
   selection_seconds: v => intRange(v, 10, 300, 'Selection time'),
   call_interval_ms: v => intRange(v, 1500, 15000, 'Call interval'),

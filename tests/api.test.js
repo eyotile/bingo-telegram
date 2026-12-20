@@ -125,7 +125,9 @@ test('admin API: login, manual deposit, room edit validation', async () => {
   const good = await api('PATCH', '/api/admin/rooms/1', { token, body: { stake: 7, mode: 'strict', patterns: { rows: true, corners: true } } });
   assert.equal(good.status, 200);
   assert.equal(good.body.room.stake_cents, 700);
-  await api('PATCH', '/api/admin/rooms/1', { token, body: { stake: 5, mode: 'easy' } });
+  const easy = await api('PATCH', '/api/admin/rooms/1', { token, body: { mode: 'easy' } });
+  assert.equal(easy.status, 400, 'automatic rooms are gone');
+  await api('PATCH', '/api/admin/rooms/1', { token, body: { stake: 5 } });
 
   const users = await api('GET', '/api/admin/users?q=0911000700', { token });
   assert.equal(users.body.users.length, 1);

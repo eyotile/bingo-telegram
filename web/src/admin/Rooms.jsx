@@ -8,7 +8,7 @@ import { Loading, useAdminData } from './common';
 const PRESETS = ['A', 'O', 'TG', 'AT', 'AE', 'ATW'];
 
 const NEW_ROOM = {
-  name: '', stake: '', mode: 'easy', patterns: { rows: true, columns: true, diagonals: true, corners: false },
+  name: '', stake: '', mode: 'strict', patterns: { rows: true, columns: true, diagonals: true, corners: false },
   selection_seconds: 45, call_interval_ms: 4000, declaration_ms: 2500, break_seconds: 8, min_players: 2,
   max_cards_per_user: 4, auto_required_from: 3, commission: { mode: 'manual', manualPercent: 20 }, enabled: true, sort_order: 0
 };
@@ -109,18 +109,7 @@ function RoomEditor({ room, onClose, onSaved }) {
           <label><span>Stake per cartela (ETB)</span><input type="number" step="0.01" value={form.stake} onChange={e => set('stake', e.target.value)} required /></label>
         </div>
 
-        <fieldset>
-          <legend>Mode</legend>
-          <div className="chip-select">
-            <button type="button" className={form.mode === 'easy' ? 'active' : ''} onClick={() => set('mode', 'easy')}>Easy</button>
-            <button type="button" className={form.mode === 'strict' ? 'active' : ''} onClick={() => set('mode', 'strict')}>Strict</button>
-          </div>
-          <p className="muted tiny">
-            {form.mode === 'easy'
-              ? 'Easy: cartelas are marked and BINGO is called automatically for every player.'
-              : 'Strict: players press BINGO themselves right when their last number is called; late or wrong claims disqualify that cartela. Auto-BINGO is required from the cartela count below.'}
-          </p>
-        </fieldset>
+        <p className="muted tiny">Every room is played by hand: players tick the called numbers on their cartelas and press BINGO right when their last number is called. A wrong or late BINGO disqualifies that cartela. If nobody claims by the last ball, everyone is refunded.</p>
 
         <fieldset>
           <legend>Winning lines</legend>
@@ -138,7 +127,6 @@ function RoomEditor({ room, onClose, onSaved }) {
           <NumberField label="Break between rounds (s)" value={form.break_seconds} onChange={v => set('break_seconds', v)} hint="3–120" />
           <NumberField label="Minimum players" value={form.min_players} onChange={v => set('min_players', v)} hint="Refunded if fewer join" />
           <NumberField label="Max cartelas / player" value={form.max_cards_per_user} onChange={v => set('max_cards_per_user', v)} hint="1–10" />
-          <NumberField label="Auto-BINGO required from" value={form.auto_required_from} onChange={v => set('auto_required_from', v)} hint="Strict mode, cartelas" />
           <NumberField label="Order in lobby" value={form.sort_order} onChange={v => set('sort_order', v)} />
           <label className="inline enabled-toggle"><input type="checkbox" checked={form.enabled} onChange={e => set('enabled', e.target.checked)} /> Room enabled</label>
         </div>

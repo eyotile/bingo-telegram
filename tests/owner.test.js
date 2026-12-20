@@ -1,6 +1,6 @@
 'use strict';
 
-const { db, resetDb, createUser, quietLog } = require('./helpers');
+const { db, resetDb, createUser, quietLog, playToEnd } = require('./helpers');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../server/app');
@@ -28,13 +28,6 @@ const initDataFor = id => signInitData(
 );
 const ownerToken = async () => (await api('POST', '/api/admin/login', { body: { password: 'admin-pass' } })).body.token;
 const today = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10); // Addis Ababa is UTC+3
-
-async function playToEnd(engine) {
-  for (let i = 0; i < 80 && engine.round.status === 'playing'; i++) {
-    if (engine.round.claimWindowEndsAt) await engine.run(() => engine.settle());
-    else await engine.run(() => engine.callNext());
-  }
-}
 
 test.before(async () => {
   await resetDb();

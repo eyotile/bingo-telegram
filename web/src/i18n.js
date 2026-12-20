@@ -90,6 +90,8 @@ const en = {
   'room.sound': 'Sound',
   'room.myCartelas': 'Your cartelas',
   'room.easyRules': 'Easy room: winners are found automatically.',
+  'room.tickRules': 'Tap the called numbers on your cartela to tick them. When a line is complete, press BINGO before the next number. A wrong or late BINGO disqualifies the cartela.',
+  'room.notCalled': '{n} has not been called yet.',
   'room.strictRules': 'Strict room: press BINGO as soon as your line is complete.',
   'room.strictAuto': 'Auto-BINGO is on: we claim for you the moment a line completes.',
   'room.lastBalls': 'Last calls',
@@ -242,6 +244,7 @@ const en = {
   'error.NO_ROUND': 'No round is running.',
   'error.AUTO_REQUIRED': 'Auto-BINGO is required with {n} or more cartelas.',
   'error.NOT_PLAYING': 'The game has not started.',
+  'error.BAD_MARKS': 'Tick your numbers, then press BINGO again.',
   'error.DISQUALIFIED': 'This cartela was disqualified.',
 };
 
@@ -334,6 +337,8 @@ const am = {
   'room.sound': 'ድምጽ',
   'room.myCartelas': 'የእርስዎ ካርቴላዎች',
   'room.easyRules': 'ቀላል ክፍል፦ አሸናፊዎች በራሳቸው ይገኛሉ።',
+  'room.tickRules': 'የተጠሩትን ቁጥሮች በካርቴላዎ ላይ ተጭነው ምልክት ያድርጉ። መስመር ሲሞላ ቀጣዩ ቁጥር ከመጠራቱ በፊት ቢንጎ ይጫኑ። የተሳሳተ ወይም የዘገየ ቢንጎ ካርቴላውን ከጨዋታ ያስወጣል።',
+  'room.notCalled': '{n} ገና አልተጠራም።',
   'room.strictRules': 'ጥብቅ ክፍል፦ መስመርዎ እንደሞላ ወዲያውኑ ቢንጎ ይጫኑ።',
   'room.strictAuto': 'አውቶ-ቢንጎ በርቷል፦ መስመር እንደሞላ እኛ እንልልዎታለን።',
   'room.lastBalls': 'የቅርብ ጥሪዎች',
@@ -486,6 +491,7 @@ const am = {
   'error.NO_ROUND': 'አሁን የሚካሄድ ዙር የለም።',
   'error.AUTO_REQUIRED': '{n} ወይም ከዚያ በላይ ካርቴላ ሲኖርዎት አውቶ-ቢንጎ ግዴታ ነው።',
   'error.NOT_PLAYING': 'ጨዋታው ገና አልጀመረም።',
+  'error.BAD_MARKS': 'ቁጥሮችዎን ምልክት አድርገው ቢንጎ እንደገና ይጫኑ።',
   'error.DISQUALIFIED': 'ይህ ካርቴላ ከጨዋታ ውጪ ሆኗል።',
 };
 
@@ -578,6 +584,8 @@ const om = {
   'room.sound': 'Sagalee',
   'room.myCartelas': 'Kaartellaa keessan',
   'room.easyRules': 'Kutaa salphaa: mo’attoonni ofumaan argamu.',
+  'room.tickRules': 'Lakkoofsota waamaman kaartellaa keessan irratti tuquun mallattoo godhaa. Sararri yeroo guutamu, lakkoofsi itti aanu osoo hin waamamin BINGO tuqaa. BINGO dogoggoraa ykn tursiifame kaartellaa tapha keessaa baasa.',
+  'room.notCalled': '{n} ammallee hin waamamne.',
   'room.strictRules': 'Kutaa cimaa: akkuma sararri guutameen BINGO tuqaa.',
   'room.strictAuto': 'Auto-BINGO banaadha: sararri yeroo guutamu nuti isinii jenna.',
   'room.lastBalls': 'Waamicha dhihoo',
@@ -730,6 +738,7 @@ const om = {
   'error.NO_ROUND': 'Marsaan amma deemu hin jiru.',
   'error.AUTO_REQUIRED': 'Kaartellaa {n} fi isaa ol yoo qabaatte BINGO ofumaan dirqama.',
   'error.NOT_PLAYING': 'Taphni ammallee hin jalqabne.',
+  'error.BAD_MARKS': 'Lakkoofsota keessan mallatteessaatii BINGO irra deebi’aa tuqaa.',
   'error.DISQUALIFIED': 'Kaartellaan kun tapha keessaa baafameera.',
 };
 

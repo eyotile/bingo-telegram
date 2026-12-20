@@ -68,4 +68,26 @@ function recorder() {
 
 const quietLog = { log() {}, warn() {}, error: (...a) => console.error(...a) };
 
-module.exports = { db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder, quietLog };
+/**
+ * Plays a round to its end like players who tick every called number and press BINGO on time.
+ * With { claim: false } nobody claims, so the round runs out of balls.
+ */
+async function playToEnd(engine, { claim = true } = {}) {
+  const { getCard, claimStatus } = require('../server/game/bingo');
+  for (let i = 0; i < 160 && engine.round.status === 'playing'; i++) {
+    if (engine.round.claimWindowEndsAt) { await engine.run(() => engine.settle()); continue; }
+    await engine.run(() => engine.callNext());
+    if (!claim || engine.round.status !== 'playing') continue;
+    const called = new Set(engine.round.called);
+    const last = engine.round.called.at(-1);
+    for (const [cardId, entry] of engine.round.cards) {
+      if (entry.disqualified) continue;
+      const card = getCard(cardId);
+      if (claimStatus(card, called, last, engine.round.patterns).status === 'fresh') {
+        await engine.claim({ id: entry.userId }, cardId, card.flat().filter(n => called.has(n)));
+      }
+    }
+  }
+}
+
+module.exports = { playToEnd, db, resetDb, createUser, balances, totalMoney, assertLedgerConsistent, recorder, quietLog };

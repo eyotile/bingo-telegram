@@ -83,7 +83,6 @@ export default function Lobby() {
               <div className="room-info">
                 <div className="room-name-row">
                   <span className="room-name">{room.name}</span>
-                  <span className={`badge mode-${room.mode}`}>{t(room.mode === 'strict' ? 'lobby.strict' : 'lobby.easy')}</span>
                 </div>
                 <div className={`room-status ${status.cls}`}>
                   {status.cls === 'live' && <span className="live-dot" />}
