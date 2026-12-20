@@ -214,6 +214,7 @@ function createBot() {
     await bot.init();
     if (!config.botUsername) config.botUsername = bot.botInfo.username;
     config.mainWebApp = Boolean(bot.botInfo.has_main_web_app);
+    console.log(`[bot] @${bot.botInfo.username}: Main Mini App ${config.mainWebApp ? 'on, invite links open the game' : 'off, invite links open the chat'}`);
     const commands = [
       { command: 'play', description: 'Play Bingo' },
       { command: 'balance', description: 'Balance' },
