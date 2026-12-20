@@ -4,6 +4,8 @@ import { birr, dateTime } from '../format';
 import Modal from '../components/Modal';
 import { Loading, useAdminData } from './common';
 
+const ROUND_PILL = { finished: 'done', playing: 'live', selecting: 'wait', cancelled: 'off' };
+
 export default function RoundsPanel() {
   const [roomId, setRoomId] = useState('');
   const rooms = useAdminData('/rooms');
@@ -21,26 +23,18 @@ export default function RoundsPanel() {
         </select>
       </label>
       {!data ? <Loading error={error} /> : !data.rounds.length ? <p className="empty">No rounds yet.</p> : (
-        <div className="table-wrap">
-          <table className="table clickable">
-            <thead><tr><th>Round</th><th>Room</th><th>Status</th><th>Players</th><th>Cartelas</th><th>Calls</th><th>Pot</th><th>Cut</th><th>Prize</th><th>Ended</th></tr></thead>
-            <tbody>
-              {data.rounds.map(r => (
-                <tr key={r.id} onClick={() => setOpen(r.id)}>
-                  <td>{r.id}</td>
-                  <td>{roomName(r.room_id)}</td>
-                  <td>{r.status}{r.cancel_reason ? ` (${r.cancel_reason})` : ''}</td>
-                  <td>{r.player_count}</td>
-                  <td>{r.card_count}</td>
-                  <td>{r.calls || 0}</td>
-                  <td>{birr(r.pot_cents)}</td>
-                  <td>{birr(r.fee_cents)} ({r.fee_percent}%)</td>
-                  <td>{birr(r.prize_cents)}</td>
-                  <td>{dateTime(r.ended_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="card rows">
+          {data.rounds.map(r => (
+            <button key={r.id} className="room-line" onClick={() => setOpen(r.id)}>
+              <span className="room-line-name">#{r.id} · {roomName(r.room_id)}</span>
+              <span className={`pill pill-${ROUND_PILL[r.status] || 'wait'}`}>{r.status}{r.cancel_reason ? ` · ${r.cancel_reason}` : ''}</span>
+              <span className="room-line-meta">
+                {r.player_count} players · {r.card_count} cartelas · {r.calls || 0} calls
+                {r.ended_at && <><br />{dateTime(r.ended_at)}</>}
+              </span>
+              <b>{birr(r.prize_cents)} <small className="muted">ETB</small><br /><small className="muted">cut {birr(r.fee_cents)}</small></b>
+            </button>
+          ))}
         </div>
       )}
       {open && <RoundDetail id={open} onClose={() => setOpen(null)} />}

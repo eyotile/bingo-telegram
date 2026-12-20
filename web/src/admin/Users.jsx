@@ -22,27 +22,30 @@ export default function UsersPanel() {
   return (
     <div className="stack">
       <form className="search-row" onSubmit={e => { e.preventDefault(); setSubmitted(query.trim()); }}>
-        <input placeholder="Name, @username, phone, Telegram ID or invite code" value={query} onChange={e => setQuery(e.target.value)} />
+        <input type="search" placeholder="Name, @username, phone or ID" value={query} onChange={e => setQuery(e.target.value)} />
         <button className="btn btn-primary">Search</button>
       </form>
       {!list ? <Loading error={error} /> : !list.length ? <p className="empty">No players found.</p> : (
-        <div className="table-wrap">
-          <table className="table clickable">
-            <thead><tr><th>ID</th><th>Player</th><th>Phone</th><th>Main</th><th>Bonus</th><th>Invited</th><th>Flags</th></tr></thead>
-            <tbody>
-              {list.map(u => (
-                <tr key={u.id} onClick={() => setOpenId(u.id)}>
-                  <td>{u.id}</td>
-                  <td>{u.firstName}{u.username ? ` @${u.username}` : ''}</td>
-                  <td>{u.phone || '—'}</td>
-                  <td>{birr(u.mainCents)}</td>
-                  <td>{birr(u.bonusCents)}</td>
-                  <td>{u.invited}</td>
-                  <td>{u.banned && <span className="chip chip-rejected">banned</span>}{u.isAgent && <span className="chip chip-approved">agent {u.agentRatePct}%</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="card rows">
+          {list.map(u => (
+            <button key={u.id} className="player-line" onClick={() => setOpenId(u.id)}>
+              <span className="player-avatar">{(u.firstName || '?').slice(0, 1).toUpperCase()}</span>
+              <span className="player-main">
+                <strong>{u.firstName || 'Player'}{u.username && <span className="muted"> @{u.username}</span>}</strong>
+                <span className="muted tiny">#{u.id} · {u.phone || 'no phone'}{u.invited ? ` · invited ${u.invited}` : ''}</span>
+                {(u.banned || u.isAgent) && (
+                  <span>
+                    {u.banned && <span className="chip chip-rejected">banned</span>}
+                    {u.isAgent && <span className="chip chip-approved">agent {u.agentRatePct}%</span>}
+                  </span>
+                )}
+              </span>
+              <span className="player-money">
+                <b>{birr(u.mainCents)} <small className="muted">ETB</small></b>
+                {u.bonusCents > 0 && <span className="muted tiny">+{birr(u.bonusCents)} bonus</span>}
+              </span>
+            </button>
+          ))}
         </div>
       )}
       {openId && <UserDetail id={openId} onClose={() => setOpenId(null)} onChanged={() => load(submitted)} />}

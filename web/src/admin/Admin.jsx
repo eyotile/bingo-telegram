@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { adminApi, getAdminToken, publicApi, setAdminToken } from '../api';
 import { inTelegram, tg } from '../telegram';
@@ -14,24 +14,28 @@ import AgentsPanel from './Agents';
 import StaffPanel from './Staff';
 import AuditPanel from './Audit';
 import Logo from '../components/Logo';
-import { AdminContext, Loading } from './common';
+import { AdminContext, Loading, useCardTables } from './common';
+import Icon from './icons';
 
-// [route, label, panel, permission needed]
-const TABS = [
-  ['dashboard', 'Dashboard', Dashboard, 'dashboard'],
-  ['reports', 'Reports', ReportsPanel, 'reports'],
-  ['live', 'Live games', LivePanel, 'live'],
-  ['deposits', 'Deposits', DepositsPanel, 'payments'],
-  ['withdrawals', 'Withdrawals', WithdrawalsPanel, 'payments'],
-  ['users', 'Players', UsersPanel, 'users.view'],
-  ['agents', 'Agents', AgentsPanel, 'agents'],
-  ['rooms', 'Rooms', RoomsPanel, 'rooms'],
-  ['rounds', 'Rounds', RoundsPanel, 'rounds'],
-  ['staff', 'Staff', StaffPanel, 'staff'],
-  ['log', 'Action log', AuditPanel, 'audit'],
-  ['settings', 'Settings', SettingsPanel, 'settings'],
-  ['broadcast', 'Broadcast', BroadcastPanel, 'broadcast']
+// Every page of the admin app: [route, menu label, page title, icon, permission needed, panel].
+export const SECTIONS = [
+  ['dashboard', 'Home', 'Overview', 'home', 'dashboard', Dashboard],
+  ['deposits', 'Deposits', 'Deposits', 'deposits', 'payments', DepositsPanel],
+  ['withdrawals', 'Withdrawals', 'Withdrawals', 'withdrawals', 'payments', WithdrawalsPanel],
+  ['users', 'Players', 'Players', 'users', 'users.view', UsersPanel],
+  ['live', 'Live', 'Live games', 'live', 'live', LivePanel],
+  ['reports', 'Reports', 'Reports', 'reports', 'reports', ReportsPanel],
+  ['agents', 'Agents', 'Agents', 'agents', 'agents', AgentsPanel],
+  ['rooms', 'Rooms', 'Rooms', 'rooms', 'rooms', RoomsPanel],
+  ['rounds', 'Rounds', 'Rounds', 'rounds', 'rounds', RoundsPanel],
+  ['staff', 'Staff', 'Staff', 'staff', 'staff', StaffPanel],
+  ['log', 'Action log', 'Action log', 'log', 'audit', AuditPanel],
+  ['settings', 'Settings', 'Settings', 'settings', 'settings', SettingsPanel],
+  ['broadcast', 'Broadcast', 'Broadcast', 'broadcast', 'broadcast', BroadcastPanel]
 ];
+// The bottom bar: Home, Payments (deposits + withdrawals), Players, Live; everything else is under More.
+const BOTTOM = ['dashboard', 'payments', 'users', 'live'];
+const PAYMENTS = ['deposits', 'withdrawals'];
 
 export default function Admin() {
   const [token, setToken] = useState(getAdminToken());
@@ -94,6 +98,9 @@ function AdminShell({ onLogout }) {
   const [me, setMe] = useState(null);
   const [meError, setMeError] = useState('');
   const [badges, setBadges] = useState({});
+  const [sheet, setSheet] = useState(null);
+  const mainRef = useRef(null);
+  useCardTables(mainRef, me);
 
   useEffect(() => {
     adminApi.get('/me').then(setMe).catch(err => { if (err.status === 401) onLogout(); else setMeError(err.message); });
@@ -112,37 +119,97 @@ function AdminShell({ onLogout }) {
 
   if (!me) return <div className="admin"><Loading error={meError} /></div>;
   const can = permission => me.permissions.includes(permission);
-  const tabs = TABS.filter(t => can(t[3]));
+  const sections = SECTIONS.filter(x => can(x[4]));
   const current = location.pathname.split('/')[2] || 'dashboard';
-  const tab = tabs.find(([key]) => key === current) || tabs[0];
-  const Panel = tab[2];
+  const section = sections.find(([key]) => key === current) || sections[0];
+  const Panel = section[5];
+  const go = key => { setSheet(null); navigate(`/admin/${key}`); window.scrollTo(0, 0); };
+  const pending = (badges.deposits || 0) + (badges.withdrawals || 0);
+  const openPayments = () => go(!badges.deposits && badges.withdrawals ? 'withdrawals' : 'deposits');
+  const bottom = BOTTOM.filter(key => (key === 'payments' ? can('payments') : sections.some(x => x[0] === key)));
+  const more = sections.filter(([key]) => !BOTTOM.includes(key) && !PAYMENTS.includes(key));
+  const activeTab = PAYMENTS.includes(section[0]) ? 'payments' : BOTTOM.includes(section[0]) ? section[0] : 'more';
+  const label = key => (key === 'payments' ? 'Payments' : SECTIONS.find(x => x[0] === key)[1]);
 
   return (
-    <AdminContext.Provider value={{ me, can }}>
-      <div className="admin">
-        <header className="admin-header">
-          <div className="admin-brand">
-            <Logo size={34} />
-            <strong>{me.role === 'owner' ? 'Owner dashboard' : 'Staff panel'}</strong>
+    <AdminContext.Provider value={{ me, can, go, badges }}>
+      <div className="admin admin-app">
+        <header className="admin-topbar">
+          <Logo size={30} />
+          <div className="admin-topbar-title">
+            <strong>{section[2]}</strong>
+            <span>{me.role === 'owner' ? 'Owner dashboard' : 'Staff panel'}</span>
           </div>
-          <div className="admin-who">
-            <span className="small">{me.name}</span>
-            <span className={`chip role-${me.role}`}>{me.role}</span>
-            <button className="btn btn-small" onClick={() => navigate('/')}>🎮 Game</button>
-            <button className="btn btn-small" onClick={onLogout}>Sign out</button>
-          </div>
+          <button className="admin-avatar" onClick={() => setSheet('account')} aria-label="Account">
+            {(me.name || '?').replace(/^@/, '').slice(0, 1).toUpperCase()}
+          </button>
         </header>
-        <nav className="admin-tabs">
-          {tabs.map(([key, label]) => (
-            <button key={key} className={key === tab[0] ? 'active' : ''} onClick={() => navigate(`/admin/${key}`)}>
-              {label}
-              {badges[key] > 0 && <span className="count">{badges[key]}</span>}
-            </button>
-          ))}
-        </nav>
-        <main className="admin-main">
+
+        {PAYMENTS.includes(section[0]) && (
+          <div className="admin-seg">
+            {PAYMENTS.map(key => (
+              <button key={key} className={key === section[0] ? 'active' : ''} onClick={() => go(key)}>
+                <Icon name={key} size={18} />{label(key)}
+                {badges[key] > 0 && <span className="count">{badges[key]}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <main className="admin-main" ref={mainRef}>
           <Panel />
         </main>
+
+        <nav className="admin-bottom" aria-label="Admin sections">
+          {bottom.map(key => (
+            <button key={key} className={activeTab === key ? 'active' : ''} onClick={() => (key === 'payments' ? openPayments() : go(key))}>
+              <span className="admin-bottom-icon">
+                <Icon name={key === 'payments' ? 'payments' : SECTIONS.find(x => x[0] === key)[3]} />
+                {key === 'payments' && pending > 0 && <span className="dot">{pending}</span>}
+              </span>
+              {label(key)}
+            </button>
+          ))}
+          {more.length > 0 && (
+            <button className={activeTab === 'more' ? 'active' : ''} onClick={() => setSheet('more')}>
+              <span className="admin-bottom-icon"><Icon name="more" /></span>More
+            </button>
+          )}
+        </nav>
+
+        {sheet && (
+          <div className="admin-sheet-backdrop" onClick={() => setSheet(null)}>
+            <div className="admin-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+              <div className="admin-sheet-handle" />
+              {sheet === 'more' ? (
+                <>
+                  <h3>More</h3>
+                  <div className="admin-tiles">
+                    {more.map(([key, menuLabel, , icon]) => (
+                      <button key={key} className={key === section[0] ? 'active' : ''} onClick={() => go(key)}>
+                        <Icon name={icon} size={24} />{menuLabel}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="admin-account">
+                    <span className="admin-avatar big">{(me.name || '?').replace(/^@/, '').slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <strong>{me.name}</strong>
+                      <span className={`chip role-${me.role}`}>{me.role}</span>
+                    </div>
+                  </div>
+                  <div className="admin-menu">
+                    <button onClick={() => { setSheet(null); navigate('/'); }}><Icon name="game" />Back to the game<Icon name="chevron" size={18} /></button>
+                    <button className="danger" onClick={onLogout}><Icon name="logout" />Sign out<Icon name="chevron" size={18} /></button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </AdminContext.Provider>
   );

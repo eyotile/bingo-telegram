@@ -63,21 +63,18 @@ export default function AuditPanel() {
         </select>
       </div>
       {!entries ? <Loading error={error} /> : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
-            <tbody>
-              {!entries.length && <tr><td colSpan={4} className="muted">Nothing here.</td></tr>}
-              {entries.map(e => (
-                <tr key={e.id}>
-                  <td>{dateTime(e.created_at)}</td>
-                  <td>{e.actor_name || e.actor}<div className="tiny muted">{e.actor}</div></td>
-                  <td><span className="chip">{e.action}</span></td>
-                  <td className="wrap">{describe(e)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="card rows">
+          {!entries.length && <p className="empty">Nothing here.</p>}
+          {entries.map(e => (
+            <div key={e.id} className="log-line">
+              <div className="log-top">
+                <span className="chip">{e.action}</span>
+                <span className="muted tiny">{dateTime(e.created_at)}</span>
+              </div>
+              <div className="log-what">{describe(e)}</div>
+              <div className="muted tiny">by {e.actor_name || e.actor}{e.actor_name ? ` · ${e.actor}` : ''}</div>
+            </div>
+          ))}
         </div>
       )}
       {more && <button className="btn" onClick={() => load(entries[entries.length - 1].id)}>Load older</button>}

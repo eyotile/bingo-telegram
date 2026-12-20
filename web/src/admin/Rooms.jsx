@@ -4,6 +4,7 @@ import { useToast } from '../store';
 import { birr } from '../format';
 import Modal from '../components/Modal';
 import { Loading, useAdminData } from './common';
+import Icon from './icons';
 
 const PRESETS = ['A', 'O', 'TG', 'AT', 'AE', 'ATW'];
 
@@ -27,32 +28,21 @@ export default function RoomsPanel() {
   if (!data) return <Loading error={error} />;
   return (
     <div className="stack">
-      <div className="row-between">
-        <p className="muted small">Changes apply from the next round. Players never see other players' cartelas or the seed before a round ends.</p>
-        <button className="btn btn-primary" onClick={() => setEditing({ ...NEW_ROOM })}>+ New room</button>
-      </div>
-      <div className="table-wrap">
-        <table className="table clickable">
-          <thead>
-            <tr><th>#</th><th>Name</th><th>Stake</th><th>Mode</th><th>Lines</th><th>Pick / Call</th><th>Min players</th><th>Max cards</th><th>House cut</th><th>On</th></tr>
-          </thead>
-          <tbody>
-            {data.rooms.map(r => (
-              <tr key={r.id} onClick={() => setEditing({ ...r, stake: birr(r.stake_cents).replace(/,/g, '') })}>
-                <td>{r.id}</td>
-                <td>{r.name}</td>
-                <td>{birr(r.stake_cents)}</td>
-                <td><span className={`badge mode-${r.mode}`}>{r.mode}</span></td>
-                <td className="tiny">{Object.entries(r.patterns).filter(([, v]) => v).map(([k]) => k).join(', ')}</td>
-                <td>{r.selection_seconds}s / {r.call_interval_ms / 1000}s</td>
-                <td>{r.min_players}</td>
-                <td>{r.max_cards_per_user}</td>
-                <td>{describeCommission(r.commission)}</td>
-                <td>{r.enabled ? '✅' : '⛔'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <button className="btn btn-primary btn-block" onClick={() => setEditing({ ...NEW_ROOM })}>+ New room</button>
+      <p className="muted small">Tap a room to change it. Changes apply from the next round. Players never see other players' cartelas or the seed before a round ends.</p>
+      <div className="card rows">
+        {data.rooms.map(r => (
+          <button key={r.id} className="room-line" onClick={() => setEditing({ ...r, stake: birr(r.stake_cents).replace(/,/g, '') })}>
+            <span className="room-line-name">{r.name}</span>
+            <span className={`pill pill-${r.enabled ? 'done' : 'off'}`}>{r.enabled ? 'On' : 'Off'}</span>
+            <span className="room-line-meta">
+              {birr(r.stake_cents)} ETB a cartela · up to {r.max_cards_per_user} · from {r.min_players} players<br />
+              Pick {r.selection_seconds}s · call every {r.call_interval_ms / 1000}s · cut {describeCommission(r.commission)}<br />
+              {Object.entries(r.patterns).filter(([, v]) => v).map(([k]) => k).join(', ')}
+            </span>
+            <Icon name="chevron" size={18} />
+          </button>
+        ))}
       </div>
       {editing && <RoomEditor room={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
     </div>

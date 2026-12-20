@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { adminApi } from '../api';
 
 /** Loads an admin endpoint and reloads it on demand or on an interval. */
@@ -35,8 +35,49 @@ export function Loading({ error }) {
   return <div className="spinner" />;
 }
 
-/** Who is signed in to the admin panel and what their role allows. */
-export const AdminContext = createContext({ me: null, can: () => false });
+/** Who is signed in to the admin panel, what their role allows, `go(section)` and the pending counts. */
+export const AdminContext = createContext({ me: null, can: () => false, go: () => {}, badges: {} });
+
+/**
+ * On a phone the CSS shows each table row as a card, with every cell labelled by its column heading.
+ * This copies each heading into its cells' data-label as tables appear or change ('.numeric' report tables
+ * keep their columns and scroll sideways instead).
+ */
+export function useCardTables(ref, ready) {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return undefined;
+    const label = () => {
+      root.querySelectorAll('table.table').forEach(table => {
+        const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+        table.querySelectorAll('tbody tr').forEach(tr => {
+          [...tr.children].forEach((td, i) => {
+            const text = heads[i] || '';
+            if (td.getAttribute('data-label') !== text) td.setAttribute('data-label', text);
+          });
+        });
+      });
+    };
+    label();
+    const observer = new MutationObserver(label);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [ref, ready]);
+}
+
+/** The rendered width of an element, kept up to date (for charts that draw at real pixel size). */
+export function useWidth(fallback = 720) {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(260, Math.round(entry.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width];
+}
 export const useAdmin = () => useContext(AdminContext);
 
 /** YYYY-MM-DD in Addis Ababa time (UTC+3, no daylight saving). */
@@ -103,8 +144,8 @@ function barPath(x, y0, y1, w) {
  */
 export function BarChart({ rows, series, format, periodLabel = p => p, height = 220 }) {
   const [hover, setHover] = useState(null);
-  const width = 720;
-  const pad = { l: 64, r: 12, t: 12, b: 28 };
+  const [boxRef, width] = useWidth();
+  const pad = { l: 56, r: 8, t: 12, b: 28 };
   const values = rows.flatMap(r => series.map(s => r[s.key] || 0));
   const max = Math.max(0, ...values);
   const min = Math.min(0, ...values);
@@ -120,11 +161,11 @@ export function BarChart({ rows, series, format, periodLabel = p => p, height = 
   const barW = (groupW - gap * (series.length - 1)) / series.length;
   const ticks = [];
   for (let v = bottom; v <= top + 1e-9; v += step) ticks.push(v);
-  const labelEvery = Math.ceil(rows.length / 8);
+  const labelEvery = Math.ceil(rows.length / Math.max(3, Math.floor(plotW / 70)));
   const active = hover === null ? null : rows[hover];
 
   return (
-    <div className="chart">
+    <div className="chart" ref={boxRef}>
       {series.length > 1 && (
         <div className="chart-legend">
           {series.map(s => <span key={s.key}><i style={{ background: s.color }} />{s.label}</span>)}
