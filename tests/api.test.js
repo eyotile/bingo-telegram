@@ -103,6 +103,22 @@ test('SMS webhook needs the secret and accepts common forwarder field names', as
   assert.equal(ok.body.stored, true);
 });
 
+test('SMS phone heartbeat needs its own key and shows on the dashboard', async () => {
+  const smsPhone = require('../server/services/smsPhone');
+  assert.equal((await api('GET', '/api/sms/heartbeat')).status, 401);
+  assert.equal((await api('GET', '/api/sms/heartbeat?key=sms-secret')).status, 401);
+  const key = smsPhone.heartbeatKey();
+  assert.equal(key.length, 32);
+  assert.notEqual(key, 'sms-secret');
+  assert.equal((await api('GET', `/api/sms/heartbeat?key=${key}`)).status, 200);
+  assert.equal((await api('POST', `/api/sms/heartbeat?key=${key}`)).status, 200);
+
+  const { body: { token } } = await api('POST', '/api/admin/login', { body: { password: 'admin-pass' } });
+  const stats = await api('GET', '/api/admin/stats', { token });
+  assert.ok(stats.body.smsPhone.lastHeartbeatAt > Date.now() - 60000);
+  assert.equal(stats.body.smsPhone.silentAfterMs, smsPhone.SILENT_AFTER_MS);
+});
+
 test('admin API: login, manual deposit, room edit validation', async () => {
   assert.equal((await api('POST', '/api/admin/login', { body: { password: 'wrong' } })).status, 401);
   assert.equal((await api('GET', '/api/admin/stats')).status, 401);

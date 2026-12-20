@@ -22,7 +22,8 @@ function parseTelebirrSms(text, settings) {
 /** Pulls a transaction ID out of whatever the player pasted: a bare ID or a whole SMS. */
 function extractTxnId(text, settings) {
   const value = String(text || '').trim();
-  if (/^[A-Za-z0-9]{8,14}$/.test(value)) return value.toUpperCase();
+  // Telebirr transaction IDs mix letters and digits (e.g. DLL4ULZXI2); all digits is a phone number.
+  if (/^(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{8,14}$/.test(value)) return value.toUpperCase();
   const match = value.match(new RegExp(settings.smsTxnPattern, 'i'));
   if (match) return match[1].toUpperCase();
   // Fall back to the first token that looks like a Telebirr reference (letters and digits mixed).

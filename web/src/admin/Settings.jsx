@@ -52,9 +52,10 @@ export function SettingsPanel() {
   const [form, setForm] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [heartbeatUrl, setHeartbeatUrl] = useState(null);
 
   useEffect(() => {
-    adminApi.get('/settings').then(d => setForm(toForm(d.settings))).catch(e => setError(e.message));
+    adminApi.get('/settings').then(d => { setForm(toForm(d.settings)); setHeartbeatUrl(d.heartbeatUrl); }).catch(e => setError(e.message));
   }, []);
 
   if (!form) return <Loading error={error} />;
@@ -103,6 +104,24 @@ export function SettingsPanel() {
         </div>
         <label className="inline"><input type="checkbox" checked={form.requireDepositBeforeWithdraw} onChange={e => set('requireDepositBeforeWithdraw', e.target.checked)} /> {LABELS.requireDepositBeforeWithdraw}</label>
         <label><span>{LABELS.withdrawMethods}</span><input value={form.withdrawMethods} onChange={e => set('withdrawMethods', e.target.value)} /></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>SMS phone check-in</legend>
+        <p className="muted small">
+          So you are warned when the phone that forwards Telebirr SMS stops working. In the forwarder app open
+          Settings → Heartbeat monitoring, turn on <b>Enable heartbeat</b>, paste this link as the <b>Heartbeat URL</b>{' '}
+          and set the interval to <b>5</b> minutes.
+        </p>
+        {heartbeatUrl ? (
+          <div className="copy-row">
+            <code className="mono small break">{heartbeatUrl}</code>
+            <button type="button" className="btn btn-small" onClick={async () => {
+              try { await navigator.clipboard.writeText(heartbeatUrl); toast('Link copied', 'success'); } catch { toast('Copy failed: select the link and copy it', 'error'); }
+            }}>Copy</button>
+          </div>
+        ) : <p className="text-warn small">SMS_WEBHOOK_SECRET or PUBLIC_URL is not set on the server.</p>}
+        <p className="muted tiny">This link can only report that the phone is alive. It cannot add SMS or deposits.</p>
       </fieldset>
 
       <fieldset>

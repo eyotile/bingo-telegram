@@ -4,6 +4,7 @@ const { config, assertProductionConfig } = require('./config');
 const db = require('./db');
 const { createApp } = require('./app');
 const { createBot } = require('./bot');
+const smsPhone = require('./services/smsPhone');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -36,6 +37,9 @@ async function main() {
 
   // Starts the rooms, or waits in the background while an older instance still runs them.
   if (!config.disableGameLoop) await manager.start();
+
+  // Tell the admins if the SMS phone stops checking in.
+  setInterval(() => smsPhone.checkSilence().catch(error => console.error('[sms phone]', error.message)), 60 * 1000).unref();
 
   server.listen(config.port, () => console.log(`${config.brandName} listening on :${config.port}`));
   console.log(`[admin] ${config.adminTelegramIds.length} owner Telegram ID(s) set; password sign-in ${config.adminPassword ? 'on' : 'off'}`);

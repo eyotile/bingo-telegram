@@ -32,6 +32,9 @@ async function submitDeposit(user, { amountCents, text, method = 'telebirr' }) {
   }
   // Patterns are admin-editable regexes: keep the text they run on short.
   text = String(text ?? '').slice(0, 2000);
+  if (/^\+?[0-9][0-9\s-]{6,}$/.test(text.trim())) {
+    throw new DepositError('TXN_PHONE', 'This looks like a phone number. Enter the transaction ID from your Telebirr SMS.');
+  }
   const txnId = extractTxnId(text, settings);
   if (!txnId) throw new DepositError('NO_TXN', 'Paste the Telebirr SMS or the transaction ID.');
   const { rows: [{ pending }] } = await db.query(

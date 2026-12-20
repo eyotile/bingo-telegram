@@ -68,6 +68,10 @@ test('deposit validation: minimum and missing transaction ID', async () => {
   const u = await createUser(1);
   await assert.rejects(deposits.submitDeposit(u, { amountCents: 500, text: 'CLJ7ABC12X' }), { code: 'AMOUNT_MIN' });
   await assert.rejects(deposits.submitDeposit(u, { amountCents: 10000, text: 'sent it' }), { code: 'NO_TXN' });
+  // A phone number pasted in place of the transaction ID is refused with its own message.
+  await assert.rejects(deposits.submitDeposit(u, { amountCents: 10000, text: '0912345678' }), { code: 'TXN_PHONE' });
+  await assert.rejects(deposits.submitDeposit(u, { amountCents: 10000, text: '+251 912 345 678' }), { code: 'TXN_PHONE' });
+  await assert.rejects(deposits.submitDeposit(u, { amountCents: 10000, text: '2121331112' }), { code: 'TXN_PHONE' });
 });
 
 test('admin approve (with amount override) and reject', async () => {

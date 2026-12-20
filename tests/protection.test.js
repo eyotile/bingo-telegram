@@ -240,3 +240,19 @@ test('non-numeric ids are a 400, and socket errors never leak database messages'
     ctx.manager.stop();
   }
 });
+
+test('a silent SMS phone alerts the admins once, and again when it is back', async () => {
+  const smsPhone = require('../server/services/smsPhone');
+  assert.equal(await smsPhone.checkSilence(), false); // never checked in: nothing to report
+  await smsPhone.recordHeartbeat();
+  assert.equal(await smsPhone.checkSilence(), false); // fresh heartbeat
+  await db.query(`UPDATE sms_phone SET last_heartbeat_at = now() - interval '25 minutes'`);
+  assert.equal(await smsPhone.checkSilence(), true);
+  assert.equal(await smsPhone.checkSilence(), false); // only one alert per silence
+  assert.equal(sent.filter(m => m.to === 'admins' && m.text.includes('not checked in for 25 minutes')).length, 1);
+  await smsPhone.recordHeartbeat();
+  assert.ok(sent.some(m => m.to === 'admins' && m.text.includes('back online')));
+  const before = sent.length;
+  await smsPhone.recordHeartbeat(); // a normal check-in sends nothing
+  assert.equal(sent.length, before);
+});

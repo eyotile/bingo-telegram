@@ -153,6 +153,7 @@ const en = {
   'wallet.amount': 'Amount (ETB)',
   'wallet.sms': 'Telebirr SMS or transaction ID',
   'wallet.smsPlaceholder': 'Paste the SMS here…',
+  'wallet.txnHint': 'The transaction ID is in your Telebirr SMS: letters and numbers mixed, like DLL4ULZXI2. It is not your phone number.',
   'wallet.depositButton': 'Deposit',
   'wallet.depositApproved': '✅ {amount} ETB was added to your wallet!',
   'wallet.depositPending': '⏳ Received. It will be added as soon as the payment is confirmed.',
@@ -272,6 +273,7 @@ const en = {
   'error.ALREADY_WON': 'Someone else called BINGO first.',
   'error.BAD_MARKS': 'Tick your numbers, then press BINGO again.',
   'error.DISQUALIFIED': 'This cartela was disqualified.',
+  'error.TXN_PHONE': 'This looks like a phone number. Enter the transaction ID from your Telebirr SMS (like DLL4ULZXI2).',
 };
 
 const am = {
@@ -426,6 +428,7 @@ const am = {
   'wallet.amount': 'መጠን (ብር)',
   'wallet.sms': 'የቴሌብር SMS ወይም የግብይት ቁጥር',
   'wallet.smsPlaceholder': 'SMSውን እዚህ ይለጥፉ…',
+  'wallet.txnHint': 'የግብይት ቁጥሩ በቴሌብር SMSዎ ውስጥ ይገኛል፤ ፊደላትና ቁጥሮች የተቀላቀሉበት ነው፣ ለምሳሌ DLL4ULZXI2። የስልክ ቁጥርዎ አይደለም።',
   'wallet.depositButton': 'አስገባ',
   'wallet.depositApproved': '✅ {amount} ብር ወደ ቦርሳዎ ገብቷል!',
   'wallet.depositPending': '⏳ ደርሶናል። ክፍያው እንደተረጋገጠ ወደ ቦርሳዎ ይገባል።',
@@ -545,6 +548,7 @@ const am = {
   'error.ALREADY_WON': 'ሌላ ተጫዋች ቀድሞ ቢንጎ ብሏል።',
   'error.BAD_MARKS': 'ቁጥሮችዎን ምልክት አድርገው ቢንጎ እንደገና ይጫኑ።',
   'error.DISQUALIFIED': 'ይህ ካርቴላ ከጨዋታ ውጪ ሆኗል።',
+  'error.TXN_PHONE': 'ይህ የስልክ ቁጥር ይመስላል። ከቴሌብር SMSዎ የግብይት ቁጥሩን ያስገቡ (ለምሳሌ DLL4ULZXI2)።',
 };
 
 const om = {
@@ -699,6 +703,7 @@ const om = {
   'wallet.amount': 'Hamma (Birr)',
   'wallet.sms': 'SMS Telebirr ykn lakkoofsa daldalaa',
   'wallet.smsPlaceholder': 'SMS asitti maxxansaa…',
+  'wallet.txnHint': 'Lakkoofsi daldalaa SMS Telebirr keessan keessa jira: qubeewwanii fi lakkoofsota walmakan, fakkeenyaaf DLL4ULZXI2. Lakkoofsa bilbilaa keessanii miti.',
   'wallet.depositButton': 'Galchi',
   'wallet.depositApproved': '✅ {amount} Birr korojoo keessanitti dabalameera!',
   'wallet.depositPending': '⏳ Nu ga’eera. Kaffaltiin akkuma mirkanaa’een ni dabalama.',
@@ -818,6 +823,7 @@ const om = {
   'error.ALREADY_WON': 'Taphataan biraa dursee BINGO jedheera.',
   'error.BAD_MARKS': 'Lakkoofsota keessan mallatteessaatii BINGO irra deebi’aa tuqaa.',
   'error.DISQUALIFIED': 'Kaartellaan kun tapha keessaa baafameera.',
+  'error.TXN_PHONE': 'Kun lakkoofsa bilbilaa fakkaata. Lakkoofsa daldalaa SMS Telebirr keessan irraa galchaa (fakkeenyaaf DLL4ULZXI2).',
 };
 
 export const DICTS = { en, am, om };

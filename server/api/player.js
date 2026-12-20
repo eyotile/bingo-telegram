@@ -10,6 +10,7 @@ const { verifyInitData } = require('../telegramAuth');
 const users = require('../services/users');
 const staff = require('../services/staff');
 const deposits = require('../services/deposits');
+const smsPhone = require('../services/smsPhone');
 const withdrawals = require('../services/withdrawals');
 const { getSettings } = require('../settings');
 const fairness = require('../game/fairness');
@@ -133,6 +134,15 @@ function playerRouter({ manager }) {
     const body = b.text || b.message || b.body || b.content || b.msg || '';
     if (!body) return res.status(400).json({ error: 'no text' });
     res.json(await deposits.receiveSms({ sender, body }));
+  }));
+
+  // The SMS phone checks in here every few minutes (the forwarder app's "Heartbeat URL"). GET works too, so
+  // the link can be tried in a browser.
+  router.all('/sms/heartbeat', wrap(async (req, res) => {
+    const key = smsPhone.heartbeatKey();
+    if (!key || !sameSecret(String(req.query.key || ''), key)) return res.status(401).json({ error: 'bad key' });
+    await smsPhone.recordHeartbeat();
+    res.json({ ok: true });
   }));
 
   // ---------- signed-in player ----------

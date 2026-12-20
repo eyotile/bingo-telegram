@@ -9,6 +9,48 @@ function greeting() {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+/** "4 min", "2 h", "3 days" */
+function ago(ms) {
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+
+/**
+ * Whether the phone that forwards Telebirr SMS is working. Its regular check-in (heartbeat) is the signal:
+ * Telebirr SMS only come when someone pays, so a quiet night says nothing about the phone.
+ */
+function SmsPhoneStatus({ phone, onSetup }) {
+  const sms = phone.lastSmsAt ? `Last Telebirr SMS: ${ago(phone.now - phone.lastSmsAt)}` : 'No Telebirr SMS received yet';
+  if (!phone.lastHeartbeatAt) {
+    return (
+      <div className="phone-status warn">
+        <strong>📱 SMS phone check-in is not set up</strong>
+        <span>{sms}. Turn on the heartbeat in the forwarder app so you are warned if the phone stops.</span>
+        {onSetup && <button type="button" className="btn btn-small" onClick={onSetup}>How to set it up</button>}
+      </div>
+    );
+  }
+  const silent = phone.now - phone.lastHeartbeatAt;
+  if (silent > phone.silentAfterMs) {
+    return (
+      <div className="phone-status bad">
+        <strong>📱 SMS phone not responding (last check-in {ago(silent)})</strong>
+        <span>Telebirr deposits now wait for approval by hand. Check the phone: power, internet, and that the forwarder app is running.</span>
+        <span className="tiny">{sms}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="phone-status ok">
+      <strong>📱 SMS phone online · checked in {ago(silent)}</strong>
+      <span className="tiny">{sms}</span>
+    </div>
+  );
+}
+
 const STATUS = { playing: ['Playing', 'live'], selecting: ['Picking cartelas', 'wait'], finished: ['Finished', 'done'] };
 
 /** Home: what needs doing now, today's numbers, totals and the rooms, sized for a phone. */
@@ -16,7 +58,7 @@ export default function Dashboard() {
   const { me, can, go } = useAdmin();
   const { data, error } = useAdminData('/stats', 5000);
   if (!data) return <Loading error={error} />;
-  const { stats, rooms } = data;
+  const { stats, rooms, smsPhone } = data;
   const has = key => stats[key] !== undefined;
   const waiting = (stats.deposits_pending || 0) + (stats.withdrawals_pending || 0);
   const first = String(me.name || '').replace(/^@/, '').split(' ')[0];
@@ -63,6 +105,8 @@ export default function Dashboard() {
           <div className="all-clear"><Icon name="check" size={20} /> All caught up: no payments waiting.</div>
         )
       )}
+
+      {smsPhone && <SmsPhoneStatus phone={smsPhone} onSetup={can('settings') ? () => go('settings') : null} />}
 
       {has('fees_today') && (
         <div className="hero-stat card">

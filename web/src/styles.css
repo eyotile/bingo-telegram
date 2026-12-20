@@ -1054,3 +1054,19 @@ details summary { cursor: pointer; }
   border-radius: 16px; border: 1px solid rgba(255, 201, 60, .45); background: rgba(255, 201, 60, .12);
   color: var(--gold); font-weight: 700; font-size: 14px; text-align: center; line-height: 1.3;
 }
+
+/* Owner dashboard: is the phone that forwards Telebirr SMS working? */
+.phone-status {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 16px; font-size: 13px;
+  border: 1px solid var(--line-2); background: var(--panel);
+}
+.phone-status strong { font-size: 14px; }
+.phone-status .btn { align-self: flex-start; margin-top: 4px; }
+.phone-status.ok { background: rgba(58, 214, 138, .1); border-color: rgba(58, 214, 138, .3); color: #b9f3d4; }
+.phone-status.ok strong { color: #7ee8b2; }
+.phone-status.warn { background: rgba(255, 201, 60, .08); border-color: rgba(255, 201, 60, .35); color: #ffe7a8; }
+.phone-status.bad { background: rgba(255, 77, 77, .12); border-color: rgba(255, 77, 77, .45); color: #ffc9c9; }
+.phone-status.bad strong { color: #ff8a8a; }
+.copy-row { display: flex; gap: 8px; align-items: center; }
+.copy-row code { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; background: var(--bg-2); }
+.break { word-break: break-all; }

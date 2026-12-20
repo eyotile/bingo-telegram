@@ -65,6 +65,12 @@ function DepositForm() {
 
   const submit = async e => {
     e.preventDefault();
+    // A phone number can never match a payment: say so before it waits in the queue.
+    if (/^\+?[0-9][0-9\s-]{6,}$/.test(text.trim())) {
+      haptic('error');
+      setMessage({ type: 'error', text: t('error.TXN_PHONE') });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -115,6 +121,7 @@ function DepositForm() {
         <label>
           <span>{t('wallet.sms')}</span>
           <textarea rows={4} value={text} onChange={e => setText(e.target.value)} placeholder={t('wallet.smsPlaceholder')} required />
+          <small className="muted">{t('wallet.txnHint')}</small>
         </label>
         {message && <p className={`notice notice-${message.type}`}>{message.text}</p>}
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? '…' : t('wallet.depositButton')}</button>

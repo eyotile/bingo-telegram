@@ -9,6 +9,7 @@ const { verifyInitData } = require('../telegramAuth');
 const wallet = require('../wallet');
 const users = require('../services/users');
 const deposits = require('../services/deposits');
+const smsPhone = require('../services/smsPhone');
 const withdrawals = require('../services/withdrawals');
 const { getSettings, updateSettings, DEFAULTS } = require('../settings');
 const { normalizePatterns } = require('../game/bingo');
@@ -175,7 +176,9 @@ function adminRouter({ manager, broadcast }) {
       // Staff see the work queue and activity, not the house's money.
       for (const key of ['fees_today', 'fees_total', 'player_main_total', 'player_bonus_total', 'agent_commission_today']) delete out[key];
     }
-    res.json({ stats: out, rooms: manager.summaries() });
+    // Whoever handles payments sees whether the SMS phone is working (deposits wait for a person when it isn't).
+    const phone = staff.can(req.role, 'payments') ? await smsPhone.status() : null;
+    res.json({ stats: out, rooms: manager.summaries(), smsPhone: phone });
   }));
 
   // ----- deposits -----
@@ -347,7 +350,9 @@ function adminRouter({ manager, broadcast }) {
   }));
 
   // ----- settings -----
-  router.get('/settings', need('settings'), wrap(async (req, res) => res.json({ settings: await getSettings(), defaults: DEFAULTS })));
+  router.get('/settings', need('settings'), wrap(async (req, res) => res.json({
+    settings: await getSettings(), defaults: DEFAULTS, heartbeatUrl: smsPhone.heartbeatUrl()
+  })));
   router.patch('/settings', need('settings'), wrap(async (req, res) => {
     try {
       const settings = await updateSettings(req.body || {});
