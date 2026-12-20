@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../store';
 import { birr } from '../format';
@@ -8,9 +9,10 @@ export function Avatar({ size = 'md' }) {
   const { me, t } = useApp();
   const photo = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url;
   const initial = (me.user.firstName || '?').slice(0, 1).toUpperCase();
+  const [failed, setFailed] = useState(false);
   return (
     <Link to="/profile" className={`avatar avatar-${size}`} aria-label={t('nav.invite')}>
-      {photo ? <img src={photo} alt="" referrerPolicy="no-referrer" /> : initial}
+      {photo && !failed ? <img src={photo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : initial}
     </Link>
   );
 }

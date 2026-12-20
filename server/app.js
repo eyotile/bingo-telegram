@@ -30,7 +30,8 @@ function createApp(options = {}) {
       directives: {
         'script-src': ["'self'", 'https://telegram.org'],
         'frame-ancestors': ["'self'", 'https://web.telegram.org', 'https://*.telegram.org', 'https://t.me'],
-        'img-src': ["'self'", 'data:', 'https://t.me', 'https://*.telegram.org'],
+        // Telegram profile photos (t.me/i/userpic/...) redirect to Telegram's CDN hosts.
+        'img-src': ["'self'", 'data:', 'https://t.me', 'https://*.telegram.org', 'https://*.telesco.pe', 'https://*.cdn-telegram.org'],
         'connect-src': ["'self'", 'wss:', 'ws:'],
         'media-src': ["'self'", 'blob:']
       }
