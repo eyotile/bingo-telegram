@@ -38,6 +38,7 @@ async function main() {
   if (!config.disableGameLoop) await manager.start();
 
   server.listen(config.port, () => console.log(`${config.brandName} listening on :${config.port}`));
+  console.log(`[admin] ${config.adminTelegramIds.length} owner Telegram ID(s) set; password sign-in ${config.adminPassword ? 'on' : 'off'}`);
 
   let stopping = false;
   const shutdown = async signal => {

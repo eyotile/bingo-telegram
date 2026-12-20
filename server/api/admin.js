@@ -78,13 +78,20 @@ function adminRouter({ manager, broadcast }) {
   router.post('/login', wrap(async (req, res) => {
     const { password, initData } = req.body || {};
     if (initData) {
+      let telegramId = null;
       try {
         const { user } = verifyInitData(initData, config.botToken, config.initDataMaxAgeSeconds);
+        telegramId = user.id;
         if (await staff.roleForTelegramId(user.id)) {
           return res.json({ token: session.sign({ admin: `tg:${user.id}` }, ADMIN_TTL) });
         }
       } catch { /* fall through */ }
-      return res.status(403).json({ error: 'Not an admin.' });
+      // Only the signed-in person's own ID goes back, so an owner can check it against ADMIN_TELEGRAM_IDS.
+      return res.status(403).json({
+        error: telegramId
+          ? `Your Telegram account (ID ${telegramId}) is not an owner or staff member. Owners are set in ADMIN_TELEGRAM_IDS.`
+          : 'Telegram sign-in failed. Close the app and open it again.'
+      });
     }
     const ip = req.ip || 'unknown';
     const waitMs = guessLimiter.wait(ip);

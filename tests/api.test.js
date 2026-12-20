@@ -113,7 +113,9 @@ test('admin API: login, manual deposit, room edit validation', async () => {
   const { body: { token } } = await api('POST', '/api/admin/login', { body: { password: 'admin-pass' } });
   const tgAdmin = await api('POST', '/api/admin/login', { body: { initData: initDataFor({ id: 999, first_name: 'Boss' }) } });
   assert.ok(tgAdmin.body.token);
-  assert.equal((await api('POST', '/api/admin/login', { body: { initData: initDataFor({ id: 1, first_name: 'X' }) } })).status, 403);
+  const refused = await api('POST', '/api/admin/login', { body: { initData: initDataFor({ id: 1, first_name: 'X' }) } });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /ID 1\b.*not an owner/);
 
   const dep = await api('POST', `/api/admin/users/${player.body.user.id}/deposit`, { token, body: { amount: 150, note: 'cash' } });
   assert.equal(dep.status, 200);

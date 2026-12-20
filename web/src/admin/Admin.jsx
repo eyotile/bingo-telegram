@@ -36,24 +36,25 @@ const TABS = [
 export default function Admin() {
   const [token, setToken] = useState(getAdminToken());
   const [checking, setChecking] = useState(Boolean(!token && inTelegram));
+  const [tgError, setTgError] = useState('');
 
   // Inside Telegram, owners (ADMIN_TELEGRAM_IDS) and active staff are signed in from their initData.
   useEffect(() => {
     if (token || !inTelegram) return;
     publicApi.post('/api/admin/login', { initData: tg.initData })
       .then(({ token: t }) => { setAdminToken(t); setToken(t); })
-      .catch(() => {})
+      .catch(err => setTgError(err.message))
       .finally(() => setChecking(false));
   }, [token]);
 
   useEffect(() => { document.title = 'Admin'; }, []);
 
   if (checking) return <div className="admin center-msg"><div className="spinner" /></div>;
-  if (!token) return <Login onToken={t => { setAdminToken(t); setToken(t); }} />;
+  if (!token) return <Login notice={tgError} onToken={t => { setAdminToken(t); setToken(t); }} />;
   return <AdminShell onLogout={() => { setAdminToken(null); setToken(null); }} />;
 }
 
-function Login({ onToken }) {
+function Login({ onToken, notice }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,6 +75,8 @@ function Login({ onToken }) {
     <div className="admin admin-login">
       <form className="card form" onSubmit={submit}>
         <h2>Admin sign-in</h2>
+        {notice && <p className="error-text">{notice}</p>}
+        {inTelegram && <a className="btn btn-small" href="#/">🎮 Back to the game</a>}
         <label>
           <span>Password</span>
           <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} autoFocus />
