@@ -169,8 +169,26 @@ export default function Room() {
   }, [s.mine, socket, roomId, toast, t]);
 
   // The numbers the player ticked on each cartela this round. Kept for the round, even if the app reloads.
-  const [ticks, toggleTick] = useTicks(s.mine && s.mine.roundId);
+  const [ticks, toggleTick, replaceTicks] = useTicks(s.mine && s.mine.roundId);
+  const [tickMode, setTickMode] = useTickMode();
   const calledNow = s.state && s.state.round ? s.state.round.called : null;
+  // In auto mode every called number on the player's cartelas counts as ticked, on top of any they ticked by
+  // hand. The server checks a claim the same way in both modes: only numbers really called count.
+  const marks = useMemo(() => {
+    if (tickMode !== 'auto' || !s.mine || !calledNow) return ticks;
+    const called = new Set(calledNow);
+    const out = { ...ticks };
+    for (const c of s.mine.cards) {
+      out[c.cardId] = [...new Set([...(ticks[c.cardId] || []), ...c.card.flat().filter(n => n && called.has(n))])];
+    }
+    return out;
+  }, [tickMode, s.mine, calledNow, ticks]);
+  const chooseTickMode = useCallback(mode => {
+    haptic('light');
+    // Going back to manual keeps what auto had ticked, so no cell is suddenly unmarked mid-game.
+    if (mode === 'manual' && tickMode === 'auto') replaceTicks(marks);
+    setTickMode(mode);
+  }, [tickMode, marks, replaceTicks, setTickMode]);
   const tick = useCallback((cardId, n) => {
     const already = (ticks[cardId] || []).includes(n);
     if (!already && !(calledNow || []).includes(n)) {
@@ -183,14 +201,14 @@ export default function Room() {
 
   const claim = useCallback(async cardId => {
     haptic('heavy');
-    const reply = await emitAck(socket, 'claim', { roomId, cardId, marks: ticks[cardId] || [] });
+    const reply = await emitAck(socket, 'claim', { roomId, cardId, marks: marks[cardId] || [] });
     if (!reply.ok) return toast(errorText(t, reply), 'error');
     const r = reply.result;
     if (r.status === 'accepted') { haptic('success'); toast(t('room.claimAccepted'), 'success'); }
     else if (r.status === 'disqualified') {
       dispatch({ type: 'DISQUALIFIED', data: { roundId: s.mine.roundId, cardId } });
     }
-  }, [socket, roomId, toast, t, s.mine, ticks]);
+  }, [socket, roomId, toast, t, s.mine, marks]);
 
   const toggleSound = () => { setSoundEnabled(!sound); setSound(!sound); };
 
@@ -203,8 +221,8 @@ export default function Room() {
   else if (!state.enabled || !round) body = <div className="center-msg"><p>{t('room.closed')}</p></div>;
   else if (result) body = <ResultView result={result} mine={mine} t={t} />;
   else if (cancelled) body = <CancelledView reason={cancelled.reason} t={t} />;
-  else if (round.status === 'selecting') body = <PickView state={state} mine={mine} t={t} onToggle={toggleCard} />;
-  else if (round.status === 'playing') body = <GameView state={state} mine={mine} t={t} onClaim={claim} ticks={ticks} onTick={tick} />;
+  else if (round.status === 'selecting') body = <PickView state={state} mine={mine} t={t} onToggle={toggleCard} tickMode={tickMode} onTickMode={chooseTickMode} />;
+  else if (round.status === 'playing') body = <GameView state={state} mine={mine} t={t} onClaim={claim} marks={marks} onTick={tickMode === 'auto' ? null : tick} tickMode={tickMode} onTickMode={chooseTickMode} />;
   else body = <div className="center-msg"><div className="spinner" /><p className="muted">{t('room.waitingNext')}</p></div>;
 
   return (
@@ -232,7 +250,7 @@ function StatBox({ label, value, accent }) {
   );
 }
 
-function PickView({ state, mine, t, onToggle }) {
+function PickView({ state, mine, t, onToggle, tickMode, onTickMode }) {
   const now = useNow(250);
   const round = state.round;
   const mineIds = useMemo(() => new Set(mine ? mine.cards.map(c => c.cardId) : []), [mine]);
@@ -261,7 +279,8 @@ function PickView({ state, mine, t, onToggle }) {
         </span>
         <span className="muted small">{t('room.tapHint')}</span>
       </div>
-      <p className="muted small tick-rules">✋ {t('room.tickRules')}</p>
+      <TickSwitch mode={tickMode} onChange={onTickMode} t={t} />
+      <p className="muted small tick-rules">{tickMode === 'auto' ? `⚡ ${t('room.tickAutoHint')}` : `✋ ${t('room.tickRules')}`}</p>
       <div className="cartela-grid">
         {CARD_IDS.map(id => {
           const isMine = mineIds.has(id);
@@ -293,7 +312,7 @@ function PickView({ state, mine, t, onToggle }) {
   );
 }
 
-function GameView({ state, mine, t, onClaim, ticks, onTick }) {
+function GameView({ state, mine, t, onClaim, marks, onTick, tickMode, onTickMode }) {
   const now = useNow(250);
   const round = state.round;
   const called = useMemo(() => new Set(round.called), [round.called]);
@@ -330,13 +349,14 @@ function GameView({ state, mine, t, onClaim, ticks, onTick }) {
 
         <div className="my-cards">
           {!cards.length && <div className="watching card">👀 {t('room.watching')}</div>}
+          {cards.length > 0 && <TickSwitch mode={tickMode} onChange={onTickMode} t={t} />}
           {cards.map(c => (
             <div key={c.cardId} className="my-card">
               <BingoCard
                 card={c.card}
                 called={called}
-                marks={new Set(ticks[c.cardId] || [])}
-                onTick={c.disqualified ? null : n => onTick(c.cardId, n)}
+                marks={new Set(marks[c.cardId] || [])}
+                onTick={c.disqualified || !onTick ? null : n => onTick(c.cardId, n)}
                 size="sm"
                 dimmed={c.disqualified}
                 title={t('room.cartela', { id: c.cardId })}
@@ -344,7 +364,9 @@ function GameView({ state, mine, t, onClaim, ticks, onTick }) {
               />
             </div>
           ))}
-          {cards.length > 0 && <p className="muted tiny center">✋ {t('room.tickRules')}</p>}
+          {cards.length > 0 && (
+            <p className="muted tiny center">{tickMode === 'auto' ? `⚡ ${t('room.tickAutoHint')}` : `✋ ${t('room.tickRules')}`}</p>
+          )}
         </div>
       </div>
 
@@ -420,14 +442,50 @@ function useTicks(roundId) {
     if (!key) { setTicks({}); return; }
     try { setTicks(JSON.parse(sessionStorage.getItem(key)) || {}); } catch { setTicks({}); }
   }, [key]);
+  const save = useCallback(next => {
+    if (key) { try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* storage full or blocked */ } }
+  }, [key]);
   const toggle = useCallback((cardId, n) => {
     setTicks(prev => {
       const list = new Set(prev[cardId] || []);
       if (list.has(n)) list.delete(n); else list.add(n);
       const next = { ...prev, [cardId]: [...list] };
-      if (key) { try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* storage full or blocked */ } }
+      save(next);
       return next;
     });
-  }, [key]);
-  return [ticks, toggle];
+  }, [save]);
+  const replace = useCallback(next => { setTicks(next); save(next); }, [save]);
+  return [ticks, toggle, replace];
+}
+
+/** The player's choice of ticking by hand or automatically. Remembered on this phone for every room. */
+const TICK_MODE_KEY = 'bingo_tick_mode';
+function useTickMode() {
+  const [mode, setMode] = useState(() => {
+    try { return localStorage.getItem(TICK_MODE_KEY) === 'auto' ? 'auto' : 'manual'; } catch { return 'manual'; }
+  });
+  const choose = useCallback(next => {
+    setMode(next);
+    try { localStorage.setItem(TICK_MODE_KEY, next); } catch { /* storage blocked */ }
+  }, []);
+  return [mode, choose];
+}
+
+function TickSwitch({ mode, onChange, t }) {
+  return (
+    <div className="tick-switch" role="radiogroup">
+      {['manual', 'auto'].map(m => (
+        <button
+          key={m}
+          type="button"
+          role="radio"
+          aria-checked={mode === m}
+          className={mode === m ? 'active' : ''}
+          onClick={() => mode !== m && onChange(m)}
+        >
+          {t(m === 'auto' ? 'room.tickAuto' : 'room.tickManual')}
+        </button>
+      ))}
+    </div>
+  );
 }

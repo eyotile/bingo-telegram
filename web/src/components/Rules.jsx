@@ -39,6 +39,7 @@ export function RulesModal({ onClose, room }) {
   const min = (room && room.minPlayers) || 2;
   const sections = [
     ['✋', 'rules.claimTitle', t('rules.claim')],
+    ['⚡', 'rules.autoTitle', t('rules.auto')],
     ['🥇', 'rules.firstTitle', t('rules.first')],
     ['❌', 'rules.wrongTitle', t('rules.wrong')],
     ['💰', 'rules.prizeTitle', t('rules.prize')],

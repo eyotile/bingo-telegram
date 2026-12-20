@@ -2,8 +2,8 @@ import { LETTERS } from '../cards';
 
 /**
  * A 5×5 cartela. `called` is a Set of called numbers; `win` is a Set of "r-c" cells in a winning line.
- * In play, pass `marks` (the numbers the player ticked) and `onTick`: then only ticked cells are marked,
- * nothing is marked automatically, and tapping a number ticks or unticks it.
+ * In play, pass `marks` (the numbers ticked, by hand or by auto ticking) and `onTick`: then only those cells are marked,
+ * and tapping a number ticks or unticks it. Without `onTick` (auto ticking) the cells are not tappable.
  */
 export default function BingoCard({ card, called, win, size = 'md', title, badge, dimmed, lastNumber, marks, onTick }) {
   const tickMode = Boolean(marks);
