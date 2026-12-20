@@ -20,10 +20,22 @@ export function setAdminToken(token) {
   else sessionStorage.removeItem(ADMIN_KEY);
 }
 
+let bestRtt = Infinity;
+
 export const serverNow = () => Date.now() + clockSkew;
+/** Rough sync from an HTTP reply; used only until the live connection has measured the clock properly. */
 export function syncClock(serverTime) {
-  if (Number.isFinite(serverTime)) clockSkew = serverTime - Date.now();
+  if (Number.isFinite(serverTime) && bestRtt === Infinity) clockSkew = serverTime - Date.now();
 }
+/** One clock sample over the live connection; the quickest round trip gives the most exact offset. */
+export function addClockSample(serverTime, sentAt, receivedAt) {
+  const rtt = receivedAt - sentAt;
+  if (!Number.isFinite(serverTime) || rtt < 0 || rtt > bestRtt) return;
+  bestRtt = rtt;
+  clockSkew = serverTime + rtt / 2 - receivedAt;
+}
+export const clockMeasured = () => bestRtt < Infinity;
+export function resetClockSamples() { bestRtt = Infinity; }
 
 export class ApiError extends Error {
   constructor(status, body) {

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, getToken } from './api';
+import { api, getToken, addClockSample, resetClockSamples } from './api';
 import { translator } from './i18n';
 
 const AppContext = createContext(null);
@@ -62,7 +62,20 @@ export function AppProvider({ initialMe, config, children }) {
     let connectedBefore = false;
     let offlineTimer = null;
     s.on('balance', setBalance);
+    // Measure the offset from the server clock over the live connection (a few pings, keep the fastest),
+    // so every phone shows each called number at the same moment. Again on every reconnect and every 2 minutes.
+    const measureClock = async () => {
+      resetClockSamples();
+      for (let i = 0; i < 5 && s.connected; i++) {
+        const sentAt = Date.now();
+        const reply = await new Promise(resolve => s.timeout(3000).emit('clock', {}, (err, data) => resolve(err ? null : data)));
+        if (reply) addClockSample(reply.now, sentAt, Date.now());
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+    };
+    const clockTimer = setInterval(() => { if (s.connected) measureClock(); }, 120000);
     s.on('connect', () => {
+      measureClock();
       clearTimeout(offlineTimer);
       setOffline(false);
       // Anything may have changed while we were away (a refund after a restart, an approved deposit).
@@ -79,6 +92,7 @@ export function AppProvider({ initialMe, config, children }) {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(offlineTimer);
+      clearInterval(clockTimer);
       document.removeEventListener('visibilitychange', onVisible);
       s.off('balance', setBalance);
       s.disconnect();

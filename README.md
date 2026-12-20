@@ -19,9 +19,14 @@ A live, multi-room bingo game that runs inside Telegram, with a fair, verifiable
 4. **Winning lines** are set per room: any row, column, diagonal, and optionally the four corners.
 5. Every room is played by hand. Nothing is marked or claimed for the player: they tap the called numbers
    on their cartela to tick them and press **BINGO** when a line is complete. A claim counts only for
-   numbers the player ticked that were really called. **The first player to press BINGO with a complete
-   line wins the whole prize**, however many balls ago the line was completed; claims are handled in the
-   order they reach the server. A BINGO without a complete ticked line **disqualifies** that cartela.
+   numbers the player ticked that were really called. **The first valid BINGO wins**, however many balls ago
+   the line was completed. It pauses the game and opens the room's **claim window** (Rooms → Claim window,
+   2.5 s by default): anyone else who presses a valid BINGO before it closes **shares the prize equally**,
+   so a phone on a slower network doesn't lose a tie. A BINGO without a complete ticked line
+   **disqualifies** that cartela.
+   Every call is stamped with the server time; the app measures its offset from the server clock and shows
+   and announces each ball at the call time + 0.7 s, so fast and slow phones see it at the same moment.
+   The number calls are downloaded when the player enters a room, so the voice never waits for a download.
 6. If all 75 balls are called and nobody claims a BINGO, every stake is refunded.
 7. If the server restarts mid-round, that round is cancelled and every stake is refunded on startup.
 

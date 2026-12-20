@@ -20,8 +20,9 @@ const { TokenBucket } = require('./rateLimit');
 function createRealtime(httpServer, { corsOrigin } = {}) {
   const io = new Server(httpServer, {
     cors: corsOrigin ? { origin: corsOrigin } : undefined,
-    pingInterval: 20000,
-    pingTimeout: 20000
+    // Notice a dead phone connection within ~20 s so the app reconnects and catches up quickly.
+    pingInterval: 10000,
+    pingTimeout: 10000
   });
 
   const emitter = {
@@ -76,6 +77,8 @@ function createRealtime(httpServer, { corsOrigin } = {}) {
     io.on('connection', socket => {
       const userId = socket.data.userId;
       socket.join(`user:${userId}`);
+      // Clock check: the app measures its offset from the server clock to show each ball at the same moment.
+      socket.on('clock', (_payload, ack) => { if (typeof ack === 'function') ack({ now: Date.now() }); });
 
       const handle = (event, fn) => {
         const bucket = event === 'join_room' || event === 'leave_room' ? joins : actions;

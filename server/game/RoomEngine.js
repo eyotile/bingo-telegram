@@ -185,10 +185,14 @@ class RoomEngine {
     }
     const number = round.order[round.called.length];
     round.called.push(number);
-    await db.query('UPDATE rounds SET called = array_append(called, $2) WHERE id = $1', [round.id, number]);
+    const saved = db.query('UPDATE rounds SET called = array_append(called, $2) WHERE id = $1', [round.id, number]);
+    // Sent to every phone in the room at once, stamped with the server time of the call: the app shows and
+    // announces it at that time plus a small fixed delay, so phones on fast and slow networks see it together.
+    // (A crash between this and the write is safe: restart recovery refunds rounds left open.)
     this.emitter.toRoom(this.roomId, 'number_called', {
-      roomId: this.roomId, roundId: round.id, number, letter: letterFor(number), index: round.called.length
+      roomId: this.roomId, roundId: round.id, number, letter: letterFor(number), index: round.called.length, at: Date.now()
     });
+    await saved;
 
     // Every room is played by hand: players tick the called numbers on their cartelas and press BINGO.
     // Nothing is claimed for them, so the next ball simply follows after the call interval.
@@ -406,7 +410,7 @@ class RoomEngine {
     return this.run(async () => {
       const round = this.round;
       if (round && round.status === 'finished' && round.cards.has(Number(cardId))) {
-        throw new GameError('ALREADY_WON', 'Someone else called BINGO first.');
+        throw new GameError('ALREADY_WON', 'The claim window is closed: someone else called BINGO first.');
       }
       if (!round || round.status !== 'playing' || !round.called.length) {
         throw new GameError('NOT_PLAYING', 'The game has not started.');
@@ -426,7 +430,10 @@ class RoomEngine {
       const { status } = claimStatus(getCard(cardId), ticked, lastNumber, round.patterns);
       if (status === 'fresh' || status === 'late') {
         round.claims.add(cardId);
-        await this.settle();
+        // The first valid BINGO pauses the game and opens the room's claim window. Everyone else with a valid
+        // BINGO who presses during the window shares the prize, so a slower phone or network doesn't lose
+        // a tie. The round is settled when the window closes.
+        this.openClaimWindow();
         return { ok: true, cardId, status: 'accepted' };
       }
       entry.disqualified = true;

@@ -136,12 +136,20 @@ async function strictSetup() {
   return { a, b, rec, engine };
 }
 
-test('the first BINGO with a complete ticked line wins at once', async () => {
+test('the first BINGO pauses the game; nobody else calls BINGO in the window, so it wins alone', async () => {
   const { a, b, rec, engine } = await strictSetup();
   await callUntilFresh(engine, 1);
+  const calls = engine.round.called.length;
   const res = await engine.claim(a, 1, ticked(engine, 1));
   assert.equal(res.status, 'accepted');
-  assert.equal(engine.round.status, 'finished', 'no waiting: the first BINGO ends the round');
+  // The claim window opens: the game pauses and the room is told.
+  assert.equal(engine.round.status, 'playing');
+  assert.ok(rec.of('claim_window')[0].data.endsAt > Date.now());
+  await engine.run(() => engine.callNext());
+  assert.equal(engine.round.called.length, calls, 'no new ball during the claim window');
+  // The window closes: the round is paid.
+  await engine.run(() => engine.settle());
+  assert.equal(engine.round.status, 'finished');
   // Anyone pressing BINGO after that is told someone was first; nothing is disqualified.
   await assert.rejects(engine.claim(b, 2, ticked(engine, 2)), { code: 'ALREADY_WON' });
   const result = rec.of('round_result')[0].data;
@@ -150,6 +158,28 @@ test('the first BINGO with a complete ticked line wins at once', async () => {
   assert.equal(result.winners[0].prizeCents, 3200);
   assert.equal((await balances(a.id)).main, 10000 - 2000 + 3200);
   await assertLedgerConsistent(assert);
+});
+
+test('two valid BINGOs in the same claim window share the prize, whoever\'s phone was faster', async () => {
+  const { a, b, rec, engine } = await strictSetup();
+  // Call until both cartelas have a complete line.
+  const hasLine = id => claimStatus(getCard(id), new Set(engine.round.called), engine.round.called.at(-1), engine.round.patterns).status !== 'none';
+  while (!(hasLine(1) && hasLine(2))) await engine.run(() => engine.callNext());
+  assert.equal((await engine.claim(a, 1, ticked(engine, 1))).status, 'accepted');
+  assert.equal((await engine.claim(b, 2, ticked(engine, 2))).status, 'accepted', 'the second phone is still in time');
+  await engine.run(() => engine.settle());
+  const result = rec.of('round_result')[0].data;
+  assert.deepEqual(result.winners.map(w => w.cardId), [1, 2]);
+  assert.deepEqual(result.winners.map(w => w.prizeCents), [1600, 1600]);
+  await assertLedgerConsistent(assert);
+});
+
+test('every call carries the server time, so phones can show it at the same moment', async () => {
+  const { rec, engine } = await strictSetup();
+  const before = Date.now();
+  await engine.run(() => engine.callNext());
+  const call = rec.of('number_called')[0].data;
+  assert.ok(call.at >= before && call.at <= Date.now());
 });
 
 test('strict room: a false claim disqualifies the cartela', async () => {
@@ -172,6 +202,7 @@ test('a BINGO pressed some balls after the line was completed still wins if nobo
   do { await engine.run(() => engine.callNext()); } while (isFresh());
   const res = await engine.claim(a, 1, ticked(engine, 1));
   assert.equal(res.status, 'accepted');
+  await engine.run(() => engine.settle());
   assert.deepEqual(rec.of('round_result')[0].data.winners.map(w => w.cardId), [1]);
   await assertLedgerConsistent(assert);
 });

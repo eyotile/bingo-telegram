@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, serverNow, syncClock } from '../api';
+import { api, clockMeasured, serverNow, syncClock } from '../api';
 import { emitAck, useApp, useToast } from '../store';
 import { errorText } from '../i18n';
 import { CARDS, CARD_IDS, LETTERS, letterFor } from '../cards';
 import { birr, seconds } from '../format';
 import { useNow } from '../hooks';
 import { haptic } from '../telegram';
-import { playEffect, playNumber, setSoundEnabled, soundEnabled } from '../audio';
+import { playEffect, playNumber, preloadVoice, setSoundEnabled, soundEnabled } from '../audio';
 import BingoCard from '../components/BingoCard';
 import CallWheel from '../components/CallWheel';
 import WalletPill from '../components/WalletPill';
 import { IconBack, IconLock, IconSound } from '../components/Icons';
 
 const initial = { state: null, mine: null, result: null, cancelled: null, error: null };
+
+// Every phone shows and announces a called number at the server's call time plus this delay. Phones whose
+// network brings the call in sooner wait a little; so a fast and a slow phone show it at the same moment.
+// A call that arrives later than this (a very slow network) is shown at once.
+const PLAYOUT_MS = 700;
+function playoutDelay(at) {
+  if (!Number.isFinite(at) || !clockMeasured()) return 0;
+  return Math.min(Math.max(at + PLAYOUT_MS - serverNow(), 0), PLAYOUT_MS);
+}
 
 function reducer(s, action) {
   switch (action.type) {
@@ -83,6 +92,8 @@ export default function Room() {
 
   // Keep the countdown honest even if the phone clock is wrong.
   useEffect(() => { api.get('/api/rooms').then(d => syncClock(d.now)).catch(() => {}); }, []);
+  // Have this player's voice ready before the first ball.
+  useEffect(() => { preloadVoice(me.user.voice); }, [me.user.voice]);
 
   useEffect(() => {
     if (!socket) return undefined;
@@ -94,10 +105,21 @@ export default function Room() {
     const mineRoom = handler => data => { if (data && data.roomId === roomId) handler(data); };
     const onState = mineRoom(state => dispatch({ type: 'ROOM_STATE', state }));
     const onCards = mineRoom(data => dispatch({ type: 'CARDS_UPDATE', data }));
+    const pending = new Set();
     const onNumber = mineRoom(data => {
-      dispatch({ type: 'NUMBER_CALLED', data });
-      playNumber(voiceRef.current, data.number);
+      const show = () => {
+        dispatch({ type: 'NUMBER_CALLED', data });
+        playNumber(voiceRef.current, data.number);
+      };
+      const wait = playoutDelay(data.at);
+      if (!wait) return show();
+      const timer = setTimeout(() => { pending.delete(timer); show(); }, wait);
+      pending.add(timer);
+      return undefined;
     });
+    // Telegram pauses a mini app in the background; when it comes back, fetch the room as it is now.
+    const onVisible = () => { if (document.visibilityState === 'visible' && socket.connected) join(); };
+    document.addEventListener('visibilitychange', onVisible);
     const onWindow = mineRoom(data => dispatch({ type: 'CLAIM_WINDOW', data }));
     const onResult = mineRoom(data => {
       dispatch({ type: 'RESULT', data });
@@ -123,6 +145,8 @@ export default function Room() {
     socket.on('card_disqualified', onDq);
     if (socket.connected) join();
     return () => {
+      pending.forEach(clearTimeout);
+      document.removeEventListener('visibilitychange', onVisible);
       socket.off('connect', join);
       socket.off('room_state', onState);
       socket.off('cards_update', onCards);

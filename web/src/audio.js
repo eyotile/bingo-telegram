@@ -42,10 +42,36 @@ export function numberUrl(voice, n) {
   return `/audio/${prefix}${n}.mp3`;
 }
 
+// Calls fetched in advance (url -> in-memory blob URL), so a call never waits for a download.
+const ready = new Map();
+const loading = new Set();
+
+/** Download the 75 number calls of one voice in the background (4 at a time). */
+export function preloadVoice(voice) {
+  if (!soundEnabled() || typeof fetch !== 'function') return;
+  const queue = [];
+  for (let n = 1; n <= 75; n++) {
+    const url = numberUrl(voice, n);
+    if (!ready.has(url) && !loading.has(url)) { loading.add(url); queue.push(url); }
+  }
+  const worker = async () => {
+    while (queue.length) {
+      const url = queue.shift();
+      try {
+        const res = await fetch(url);
+        if (res.ok) ready.set(url, URL.createObjectURL(await res.blob()));
+      } catch { /* played from the network instead */ }
+      loading.delete(url);
+    }
+  };
+  for (let i = 0; i < 4; i++) worker();
+}
+
 export function playNumber(voice, n) {
   if (!soundEnabled()) return;
   ensure();
-  player.src = numberUrl(voice, n);
+  const url = numberUrl(voice, n);
+  player.src = ready.get(url) || url;
   player.volume = 1;
   player.play().catch(() => {});
 }
