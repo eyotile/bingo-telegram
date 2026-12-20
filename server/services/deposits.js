@@ -271,6 +271,10 @@ async function receiveSms({ sender, body }) {
   const from = String(sender || '').trim();
   const allowed = settings.smsSenders.map(s => String(s).toLowerCase());
   if (!allowed.includes(from.toLowerCase())) {
+    // Logged so a forwarder that reports Telebirr under another name (e.g. "+127" or "telebirr") is easy
+    // to spot. Only the sender is logged, never the text; a personal phone number is shortened.
+    const shown = /\d{7,}/.test(from) ? `…${from.slice(-3)}` : from.slice(0, 20);
+    console.log(`[sms] ignored an SMS from sender "${shown}" (allowed: ${settings.smsSenders.join(', ')})`);
     return { stored: false, reason: 'sender_not_allowed' };
   }
   body = String(body ?? '').slice(0, 2000);
