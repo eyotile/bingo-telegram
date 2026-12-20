@@ -30,6 +30,8 @@ async function submitDeposit(user, { amountCents, text, method = 'telebirr' }) {
   if (!Number.isSafeInteger(amountCents) || amountCents < settings.minDepositCents) {
     throw new DepositError('AMOUNT_MIN', `Minimum deposit is ${birr(settings.minDepositCents)} Birr.`, { min: birr(settings.minDepositCents) });
   }
+  // Patterns are admin-editable regexes: keep the text they run on short.
+  text = String(text ?? '').slice(0, 2000);
   const txnId = extractTxnId(text, settings);
   if (!txnId) throw new DepositError('NO_TXN', 'Paste the Telebirr SMS or the transaction ID.');
   const { rows: [{ pending }] } = await db.query(
@@ -60,7 +62,7 @@ async function submitDeposit(user, { amountCents, text, method = 'telebirr' }) {
   notify.toAdmins(
     `🟡 Deposit #${deposit.id} waiting\n${displayName(user)} · ${birr(amountCents)} Birr · ${txnId}\n` +
       'No matching SMS yet. It will approve itself when the SMS arrives, or approve it here.',
-    [[{ text: `✅ Approve ${birr(amountCents)}`, data: `dep:ok:${deposit.id}` }, { text: '❌ Reject', data: `dep:no:${deposit.id}` }]]
+    [[{ text: `✅ Approve ${birr(amountCents)}`, data: `dep:ok:${deposit.id}:${amountCents}` }, { text: '❌ Reject', data: `dep:no:${deposit.id}` }]]
   );
   return deposit;
 }
@@ -91,6 +93,21 @@ function holdReason(row) {
   return null;
 }
 
+/** Why an SMS deposit is too large to approve without an admin, or null. */
+async function limitReason(client, row, settings) {
+  const max = settings.smsAutoApproveMaxCents;
+  if (max > 0 && row.sms_amount > max) return `Over the ${birr(max)} Birr automatic limit.`;
+  const daily = settings.smsAutoApproveDailyCents;
+  if (daily > 0) {
+    const { rows: [{ total }] } = await client.query(
+      `SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total FROM deposits
+        WHERE user_id = $1 AND status = 'approved' AND source = 'sms' AND decided_at > now() - interval '24 hours'`,
+      [row.user_id]);
+    if (Number(total) + row.sms_amount > daily) return `Over the ${birr(daily)} Birr automatic limit for 24 hours.`;
+  }
+  return null;
+}
+
 /**
  * Approves a pending deposit if an unclaimed SMS with the same transaction ID exists and was paid from
  * the player's own number. Returns { deposit } when approved, { held: reason } when it needs an admin,
@@ -112,7 +129,7 @@ async function tryMatchDeposit(depositId) {
     const row = rows[0];
     const amountNote = row.sms_amount !== row.claimed_cents
       ? `Player entered ${birr(row.claimed_cents)}, SMS says ${birr(row.sms_amount)}` : null;
-    const hold = settings.smsRequirePayerMatch ? holdReason(row) : null;
+    const hold = (settings.smsRequirePayerMatch ? holdReason(row) : null) || await limitReason(client, row, settings);
     if (hold) {
       const note = [hold, amountNote].filter(Boolean).join(' ');
       await client.query('UPDATE deposits SET note = $2 WHERE id = $1', [row.id, note]);
@@ -130,7 +147,7 @@ async function tryMatchDeposit(depositId) {
   const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1', [row.user_id]);
   notify.toAdmins(
     `🟠 Deposit #${row.id} needs a check\n${displayName(user)} · ${birr(row.sms_amount)} Birr (SMS) · ${row.txn_id}\n${held}`,
-    [[{ text: `✅ Approve ${birr(row.sms_amount)}`, data: `dep:ok:${row.id}` }, { text: '❌ Reject', data: `dep:no:${row.id}` }]]
+    [[{ text: `✅ Approve ${birr(row.sms_amount)}`, data: `dep:ok:${row.id}:${row.sms_amount}` }, { text: '❌ Reject', data: `dep:no:${row.id}` }]]
   );
   return { held };
 }
@@ -163,7 +180,7 @@ async function payReferralBonus(client, deposit) {
   );
   const row = rows[0];
   if (!row || !row.referred_by || row.is_agent || Number(row.approved) !== 1) return null;
-  const { referralBonusCents } = await getSettings();
+  const { referralBonusCents } = await getSettings(client);
   if (referralBonusCents <= 0) return null;
   await wallet.move(client, {
     userId: row.referred_by, wallet: 'bonus', amountCents: referralBonusCents,
@@ -182,16 +199,38 @@ async function afterApproval({ deposit, user, referral }) {
   }
 }
 
-async function approveDeposit(depositId, { amountCents, reviewer }) {
+/**
+ * Approves a pending deposit by hand. With no amount, it credits what the house phone's SMS says was
+ * received (or, when no SMS arrived, what the player entered). Only an owner or manager may credit more
+ * than that: cashiers can't create money. Nobody but an owner may approve their own deposit.
+ */
+async function approveDeposit(depositId, { amountCents, reviewer, role = null, reviewerTelegramId = null, allowOver }) {
   const result = await db.tx(async client => {
-    const { rows } = await client.query('SELECT claimed_cents FROM deposits WHERE id = $1 FOR UPDATE', [depositId]);
+    const { rows } = await client.query(
+      `SELECT d.claimed_cents, d.txn_id, u.telegram_id,
+              (SELECT s.amount_cents FROM incoming_sms s
+                WHERE s.txn_id = d.txn_id AND s.matched_deposit_id IS NULL AND s.amount_cents IS NOT NULL) AS sms_cents
+         FROM deposits d JOIN users u ON u.id = d.user_id
+        WHERE d.id = $1 FOR UPDATE OF d`,
+      [depositId]
+    );
     if (!rows.length) throw new DepositError('NOT_FOUND', 'Deposit not found.');
-    const amount = Number.isSafeInteger(amountCents) && amountCents > 0 ? amountCents : rows[0].claimed_cents;
+    const row = rows[0];
+    const selfId = reviewerTelegramId ?? (/^tg:(\d+)$/.exec(String(reviewer || '')) || [])[1];
+    if (role !== 'owner' && selfId != null && Number(selfId) === Number(row.telegram_id)) {
+      throw new DepositError('SELF_APPROVE', 'You cannot approve your own deposit. Ask the owner.');
+    }
+    const proven = row.sms_cents != null ? Number(row.sms_cents) : Number(row.claimed_cents);
+    const amount = Number.isSafeInteger(amountCents) && amountCents > 0 ? amountCents : proven;
+    const mayExceed = allowOver ?? ['owner', 'manager'].includes(role);
+    if (amount > proven && !mayExceed) {
+      throw new DepositError('OVER_PROVEN',
+        `Only the owner or a manager can credit more than ${birr(proven)} Birr${row.sms_cents != null ? ' (the SMS amount)' : ''}.`);
+    }
     // If an SMS with this transaction ID exists, consume it so it can't approve anything else.
     await client.query(
-      `UPDATE incoming_sms SET matched_deposit_id = $1
-        WHERE txn_id = (SELECT txn_id FROM deposits WHERE id = $1) AND matched_deposit_id IS NULL`,
-      [depositId]
+      'UPDATE incoming_sms SET matched_deposit_id = $1 WHERE txn_id = $2 AND matched_deposit_id IS NULL',
+      [depositId, row.txn_id]
     );
     return approveInTx(client, depositId, amount, 'admin', reviewer);
   });
@@ -231,9 +270,10 @@ async function receiveSms({ sender, body }) {
   const settings = await getSettings();
   const from = String(sender || '').trim();
   const allowed = settings.smsSenders.map(s => String(s).toLowerCase());
-  if (allowed.length && !allowed.includes(from.toLowerCase())) {
+  if (!allowed.includes(from.toLowerCase())) {
     return { stored: false, reason: 'sender_not_allowed' };
   }
+  body = String(body ?? '').slice(0, 2000);
   const parsed = parseTelebirrSms(body, settings);
   if (!parsed.received || !parsed.txnId || !parsed.amountCents) {
     await db.query('INSERT INTO incoming_sms (sender, body) VALUES ($1, $2)', [from, String(body).slice(0, 2000)]);

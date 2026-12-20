@@ -96,6 +96,7 @@ test('selection rules: taken, max cards, funds, deselect refund, closed', async 
   engine.round.selectingEndsAt = Date.now() - 1;
   await assert.rejects(engine.selectCard(c, 20), { code: 'SELECTION_CLOSED' });
   await assert.rejects(engine.deselectCard(a, 10), { code: 'SELECTION_CLOSED' });
+  await new Promise(resolve => setTimeout(resolve, 200));   // cards_update is sent at most every 150 ms
   assert.deepEqual(rec.of('cards_update').at(-1).data.taken.sort((x, y) => x - y), [10, 11, 12, 13]);
   await assertLedgerConsistent(assert);
 });
@@ -333,4 +334,45 @@ test('the draw order is fixed before selection and matches the published commitm
   assert.equal(fairness.commitment(round.seed), published);
   const order = fairness.drawOrder(round.seed, round.id);
   assert.deepEqual(round.called, order.slice(0, round.called.length));
+});
+
+test('purchases run in parallel: one owner per cartela, limits hold, closing waits for them', async () => {
+  const rec = recorder();
+  const engine = manualEngine(EASY_ROOM, rec);
+  await engine.start();
+  const players = [];
+  for (let i = 0; i < 30; i++) players.push(await createUser(100 + i, { main: 2000 }));
+  const poor = await createUser(200, { main: 100 });
+
+  // 30 players race for cartelas 1-10 (three each), one player tries six cartelas at once, and a
+  // player without enough money tries too. Selection closes while all of it is in flight.
+  const greedy = players[0];
+  const attempts = [
+    ...players.map((p, i) => engine.selectCard(p, (i % 10) + 1)),
+    ...[20, 21, 22, 23, 24, 25].map(card => engine.selectCard(greedy, card)),
+    engine.selectCard(poor, 30)
+  ];
+  const closing = (async () => {
+    engine.round.selectingEndsAt = Date.now() - 1;
+    await engine.run(() => engine.closeSelection());
+  })();
+  const results = await Promise.allSettled(attempts);
+  await closing;
+
+  const ok = results.filter(r => r.status === 'fulfilled').length;
+  const codes = results.filter(r => r.status === 'rejected').map(r => r.reason.code);
+  assert.equal(engine.round.status, 'playing');
+  // Cartelas 1-10: exactly one owner each. Greedy: at most 4 (one of them may be cartela 1).
+  const { rows } = await db.query(`SELECT card_id, COUNT(*)::int AS n FROM bets WHERE round_id = $1 AND status <> 'refunded' GROUP BY card_id`, [engine.round.id]);
+  assert.ok(rows.every(r => r.n === 1), 'no cartela was sold twice');
+  const greedyCards = [...engine.round.cards.values()].filter(e => e.userId === greedy.id).length;
+  assert.ok(greedyCards <= 4, `greedy got ${greedyCards}`);
+  assert.equal(engine.round.cards.size, rows.length, 'memory and database agree');
+  assert.ok([...engine.round.cards.values()].every(e => e.betId && !e.pending));
+  assert.equal(ok, rows.length);
+  assert.ok(codes.includes('INSUFFICIENT_FUNDS') && codes.includes('TAKEN') && codes.includes('MAX_CARDS'), codes.join(','));
+  const { rows: [r] } = await db.query('SELECT card_count FROM rounds WHERE id = $1', [engine.round.id]);
+  assert.equal(r.card_count, rows.length, 'the round started with exactly the cartelas that were paid for');
+  await assertLedgerConsistent(assert);
+  engine.stop();
 });

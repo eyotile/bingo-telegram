@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, api, publicApi, setToken } from './api';
 import { AppProvider, ToastProvider, useApp, useToast } from './store';
@@ -12,14 +12,18 @@ import Wallet from './pages/Wallet';
 import History from './pages/History';
 import Profile from './pages/Profile';
 import Verify from './pages/Verify';
-import Admin from './admin/Admin';
 import Logo from './components/Logo';
+
+// The owner dashboard is downloaded only when someone opens it, so players' phones load less.
+const Admin = lazy(() => import('./admin/Admin'));
 
 export default function App() {
   const location = useLocation();
   return (
     <ToastProvider>
-      {location.pathname.startsWith('/admin') ? <Admin /> : <PlayerGate />}
+      {location.pathname.startsWith('/admin')
+        ? <Suspense fallback={<div className="splash" />}><Admin /></Suspense>
+        : <PlayerGate />}
     </ToastProvider>
   );
 }

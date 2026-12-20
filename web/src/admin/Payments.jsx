@@ -56,6 +56,10 @@ function DepositList({ status }) {
             <span className="pay-id">#{d.id}</span>
           </div>
           <div className="pay-lines">
+            {d.sms_cents != null && (
+              <div><span>SMS says</span><b className={d.sms_cents !== d.claimed_cents ? 'text-warn' : undefined}>
+                {birr(d.sms_cents)} ETB{d.sms_cents !== d.claimed_cents ? ' ⚠️ differs' : ''}</b></div>
+            )}
             <div><span>Transaction</span><b className="mono">{d.txn_id || '—'}</b>
               {d.txn_id && <CopyButton text={d.txn_id} />}</div>
             {d.amount_cents != null && <div><span>Credited</span><b>{birr(d.amount_cents)} ETB</b></div>}
@@ -68,7 +72,7 @@ function DepositList({ status }) {
             <div className="pay-actions">
               <label className="pay-credit">
                 <span>Credit (ETB)</span>
-                <input type="number" inputMode="decimal" placeholder={birr(d.claimed_cents)} value={amounts[d.id] ?? ''}
+                <input type="number" inputMode="decimal" placeholder={birr(d.sms_cents ?? d.claimed_cents)} value={amounts[d.id] ?? ''}
                   onChange={e => setAmounts(a => ({ ...a, [d.id]: e.target.value }))} />
               </label>
               <div className="pay-buttons">

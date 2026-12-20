@@ -4,7 +4,9 @@ import { useToast } from '../store';
 import { Loading } from './common';
 
 // Money settings are stored in santim but edited in birr.
-const MONEY = ['minDepositCents', 'minWithdrawCents', 'maxWithdrawCents', 'referralBonusCents', 'welcomeBonusCents'];
+const MONEY = ['minDepositCents', 'minWithdrawCents', 'maxWithdrawCents', 'referralBonusCents', 'welcomeBonusCents',
+  'smsAutoApproveMaxCents', 'smsAutoApproveDailyCents'];
+const MONEY_MAIN = MONEY.slice(0, 5);
 const LABELS = {
   minDepositCents: 'Minimum deposit (ETB)',
   minWithdrawCents: 'Minimum withdrawal (ETB)',
@@ -14,7 +16,9 @@ const LABELS = {
   minGamesBeforeWithdraw: 'Games played before first withdrawal',
   requireDepositBeforeWithdraw: 'Require an approved deposit before withdrawing',
   withdrawMethods: 'Withdrawal methods (comma separated: telebirr, cbe, abyssinia, awash)',
-  smsSenders: 'Accepted SMS senders (comma separated)',
+  smsSenders: 'Accepted SMS senders (comma separated; Telebirr is 127)',
+  smsAutoApproveMaxCents: 'Largest SMS deposit approved automatically (ETB, 0 = no limit)',
+  smsAutoApproveDailyCents: 'Automatic approvals per player per 24 hours (ETB, 0 = no limit)',
   smsAmountPattern: 'SMS amount pattern (regex)',
   smsTxnPattern: 'SMS transaction ID pattern (regex)',
   smsReceivedPattern: 'SMS "received" pattern (regex)',
@@ -93,7 +97,7 @@ export function SettingsPanel() {
       <fieldset>
         <legend>Money rules</legend>
         <div className="grid-2">
-          {[...MONEY, 'minGamesBeforeWithdraw'].map(key => (
+          {[...MONEY_MAIN, 'minGamesBeforeWithdraw'].map(key => (
             <label key={key}><span>{LABELS[key]}</span><input type="number" step="0.01" min="0" value={form[key]} onChange={e => set(key, e.target.value)} /></label>
           ))}
         </div>
@@ -109,6 +113,11 @@ export function SettingsPanel() {
         ))}
         <label className="inline"><input type="checkbox" checked={form.smsRequirePayerMatch} onChange={e => set('smsRequirePayerMatch', e.target.checked)} /> {LABELS.smsRequirePayerMatch}</label>
         <label><span>{LABELS.maxPendingDeposits}</span><input type="number" min="1" value={form.maxPendingDeposits} onChange={e => set('maxPendingDeposits', e.target.value)} /></label>
+        <div className="grid-2">
+          {['smsAutoApproveMaxCents', 'smsAutoApproveDailyCents'].map(key => (
+            <label key={key}><span>{LABELS[key]}</span><input type="number" step="0.01" min="0" value={form[key]} onChange={e => set(key, e.target.value)} /></label>
+          ))}
+        </div>
       </fieldset>
 
       <button className="btn btn-primary" disabled={busy}>{busy ? '…' : 'Save settings'}</button>

@@ -1008,3 +1008,4 @@ details summary { cursor: pointer; }
 .admin-app code, .admin-app .mono { overflow-wrap: anywhere; }
 .tile-grid > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .room-line > .icon { justify-self: end; align-self: center; opacity: .45; }
+.text-warn { color: #f5a524; }

@@ -32,7 +32,8 @@ function createApp(options = {}) {
         'frame-ancestors': ["'self'", 'https://web.telegram.org', 'https://*.telegram.org', 'https://t.me'],
         // Telegram profile photos (t.me/i/userpic/...) redirect to Telegram's CDN hosts.
         'img-src': ["'self'", 'data:', 'https://t.me', 'https://*.telegram.org', 'https://*.telesco.pe', 'https://*.cdn-telegram.org'],
-        'connect-src': ["'self'", 'wss:', 'ws:'],
+        // Only our own server. Older WebViews don't treat 'self' as covering wss://, so name the host too.
+        'connect-src': ["'self'", ...socketOrigins()],
         'media-src': ["'self'", 'blob:']
       }
     }
@@ -45,7 +46,7 @@ function createApp(options = {}) {
   const manager = new GameManager({
     emitter: realtime.emitter,
     log: options.log || console,
-    engineOptions: { onBalance: userId => realtime.pushBalance(userId).catch(() => {}), ...(options.engineOptions || {}) }
+    engineOptions: { onBalance: (userId, balance) => realtime.pushBalance(userId, balance).catch(() => {}), ...(options.engineOptions || {}) }
   });
   realtime.attach(manager);
 
@@ -86,6 +87,15 @@ function createApp(options = {}) {
   });
 
   return { app, server, io: realtime.io, manager, realtime };
+}
+
+/** wss:// origin of the public URL (for old WebViews), or nothing in local development. */
+function socketOrigins() {
+  try {
+    return config.publicUrl ? [`wss://${new URL(config.publicUrl).host}`] : ['ws:', 'wss:'];
+  } catch {
+    return [];
+  }
 }
 
 module.exports = { createApp, config };

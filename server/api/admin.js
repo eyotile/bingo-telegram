@@ -73,6 +73,10 @@ async function audit(actor, action, details) {
 
 function adminRouter({ manager, broadcast }) {
   const router = express.Router();
+  // Ids in the path must be whole numbers; anything else is a 400, not a database error.
+  for (const name of ['id', 'telegramId']) {
+    router.param(name, (req, res, next, value) => (/^\d{1,18}$/.test(value) ? next() : res.status(400).json({ error: 'Bad id.' })));
+  }
 
   // Admins sign in either with ADMIN_PASSWORD or by opening the mini app as a Telegram admin.
   router.post('/login', wrap(async (req, res) => {
@@ -115,13 +119,15 @@ function adminRouter({ manager, broadcast }) {
     guessLimiter.succeed(ip);
     await audit('password', 'login.password', { ip });
     notify.toOwners(`🔐 Someone signed in to the admin page with the password (from ${ip}). If this wasn't you or your staff, change ADMIN_PASSWORD now.`);
-    res.json({ token: session.sign({ admin: 'password' }, ADMIN_TTL) });
+    res.json({ token: session.sign({ admin: 'password', pw: passwordTag() }, ADMIN_TTL) });
   }));
 
   // The role is looked up on every request, so removing or demoting a staff member takes effect at once.
   router.use(wrap(async (req, res, next) => {
     const payload = session.verify(session.bearer(req));
     if (!payload || !payload.admin) return res.status(401).json({ error: 'Admin sign-in required.' });
+    // A password sign-in ends when ADMIN_PASSWORD changes.
+    if (payload.admin === 'password' && payload.pw !== passwordTag()) return res.status(401).json({ error: 'Admin sign-in required.' });
     const role = await staff.roleForActor(payload.admin);
     if (!role) return res.status(401).json({ error: 'Your admin access was removed.' });
     req.admin = payload.admin;
@@ -176,7 +182,9 @@ function adminRouter({ manager, broadcast }) {
   router.get('/deposits', need('payments'), wrap(async (req, res) => {
     const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
     const { rows } = await db.query(
-      `SELECT d.*, u.first_name, u.username, u.phone, u.telegram_id
+      `SELECT d.*, u.first_name, u.username, u.phone, u.telegram_id,
+              (SELECT s.amount_cents FROM incoming_sms s
+                WHERE s.txn_id = d.txn_id AND s.matched_deposit_id IS NULL) AS sms_cents
          FROM deposits d JOIN users u ON u.id = d.user_id
         WHERE d.status = $1 ORDER BY d.id DESC LIMIT 100`, [status]
     );
@@ -185,7 +193,7 @@ function adminRouter({ manager, broadcast }) {
   router.post('/deposits/:id/approve', need('payments'), wrap(async (req, res) => {
     try {
       const amountCents = req.body.amount !== undefined && req.body.amount !== '' ? toCents(req.body.amount) : undefined;
-      const deposit = await deposits.approveDeposit(Number(req.params.id), { amountCents, reviewer: req.admin });
+      const deposit = await deposits.approveDeposit(Number(req.params.id), { amountCents, reviewer: req.admin, role: req.role });
       await audit(req.admin, 'deposit.approve', { id: deposit.id, amountCents: deposit.amount_cents });
       res.json({ deposit });
     } catch (error) { fail(res, error); }
@@ -473,6 +481,11 @@ async function saveRoom(id, body) {
   );
   if (!rows.length) throw new Error('Room not found.');
   return rows[0];
+}
+
+/** A short tag of the current admin password (not reversible), stored in password sign-in tokens. */
+function passwordTag() {
+  return require('crypto').createHmac('sha256', config.sessionSecret).update(`pw:${config.adminPassword}`).digest('hex').slice(0, 16);
 }
 
 module.exports = { adminRouter, guessLimiter };

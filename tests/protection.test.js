@@ -164,11 +164,76 @@ test('every error code the server sends has a translation in English, Amharic an
   };
   walk(path.join(__dirname, '..', 'server'));
   // Admin-only or internal codes never reach a player.
-  for (const internal of ['FORBIDDEN', 'LOCKED', 'NOT_PENDING', 'NOT_FOUND', 'ROUND_GONE']) codes.delete(internal);
+  for (const internal of ['FORBIDDEN', 'LOCKED', 'NOT_PENDING', 'NOT_FOUND', 'ROUND_GONE', 'SELF_APPROVE', 'OVER_PROVEN']) codes.delete(internal);
   const missing = [];
   for (const lang of ['en', 'am', 'om']) {
     for (const code of codes) if (!DICTS[lang][`error.${code}`]) missing.push(`${lang}: error.${code}`);
     for (const key of Object.keys(DICTS.en)) if (!DICTS[lang][key]) missing.push(`${lang}: ${key}`);
   }
   assert.deepEqual(missing, []);
+});
+
+test('approving a held deposit credits what the SMS proves, not what the player typed', async () => {
+  const u = await createUser(1, { phone: '0911119999' });        // SMS payer ends 1234: held
+  await deposits.receiveSms({ sender: '127', body: sms('10.00', 'CLJ7HELD01') });
+  const d = await deposits.submitDeposit(u, { amountCents: 100000000, text: 'CLJ7HELD01' });
+  assert.equal(d.status, 'pending');
+  const alert = sent.find(m => m.to === 'admins' && m.text.includes('needs a check'));
+  assert.match(alert.text, /10\.00 Birr \(SMS\)/);
+
+  // A cashier (or the alert button, which carries no amount on old messages) credits the SMS amount.
+  const approved = await deposits.approveDeposit(d.id, { reviewer: 'tg:999', role: 'cashier' });
+  assert.equal(approved.amount_cents, 1000);
+  assert.equal((await balances(u.id)).main, 1000);
+  await assertLedgerConsistent(assert);
+});
+
+test('cashiers cannot credit more than proven, nor approve their own deposit', async () => {
+  const cashier = await createUser(500);
+  const d = await deposits.submitDeposit(cashier, { amountCents: 5000, text: 'CLJ7MINE01' });
+  await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:500', role: 'cashier' }), { code: 'SELF_APPROVE' });
+  await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:501', role: 'cashier', amountCents: 900000 }), { code: 'OVER_PROVEN' });
+  // A bot button never credits more than proven, whoever taps it.
+  await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:1', role: 'owner', amountCents: 900000, allowOver: false }), { code: 'OVER_PROVEN' });
+  // The owner may correct the amount in the panel.
+  const ok = await deposits.approveDeposit(d.id, { reviewer: 'tg:1', role: 'owner', amountCents: 6000 });
+  assert.equal(ok.amount_cents, 6000);
+  await assertLedgerConsistent(assert);
+});
+
+test('SMS auto-approval: only sender 127, and large amounts wait for an admin', async () => {
+  const u = await createUser(1);
+  assert.equal((await deposits.receiveSms({ sender: 'telebirr', body: sms('100.00', 'CLJ7SPOOF1') })).reason, 'sender_not_allowed');
+  await deposits.receiveSms({ sender: '127', body: sms('9,000.00', 'CLJ7BIG001') });
+  const big = await deposits.submitDeposit(u, { amountCents: 900000, text: 'CLJ7BIG001' });
+  assert.equal(big.status, 'pending');
+  assert.ok(sent.some(m => m.to === 'admins' && /automatic limit/.test(m.text)));
+  await updateSettings({ smsSenders: [] });
+  assert.equal((await deposits.receiveSms({ sender: '127', body: sms('100.00', 'CLJ7NONE01') })).reason, 'sender_not_allowed');
+});
+
+test('non-numeric ids are a 400, and socket errors never leak database messages', async () => {
+  assert.equal((await api('GET', '/api/rounds/abc/verify')).status, 400);
+  const u = await createUser(1, { main: 0 });
+  await ctx.manager.start({ autoStart: false });
+  const socket = connect(base, { auth: { token: session.sign({ uid: u.id }) }, transports: ['websocket'] });
+  const errorLog = console.error;
+  try {
+    const engine = ctx.manager.get(1);
+    engine.schedule = () => {};
+    await engine.start();
+    if (!socket.connected) await new Promise(resolve => socket.once('connect', resolve));
+    const poor = await emit(socket, 'select_card', { roomId: 1, cardId: 5 });
+    assert.equal(poor.code, 'INSUFFICIENT_FUNDS');
+    engine.selectCard = async () => {
+      throw Object.assign(new Error('duplicate key value violates unique constraint "bets_round_card_live_idx"'), { code: '23505' });
+    };
+    console.error = () => {};
+    const broken = await emit(socket, 'select_card', { roomId: 1, cardId: 6 });
+    assert.deepEqual(broken, { ok: false, code: 'ERROR', error: 'Something went wrong.' });
+  } finally {
+    console.error = errorLog;
+    socket.close();
+    ctx.manager.stop();
+  }
 });

@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto');
+
 const express = require('express');
 const db = require('../db');
 const { config } = require('../config');
@@ -40,6 +42,10 @@ async function requireUser(req, res, next) {
 
 function playerRouter({ manager }) {
   const router = express.Router();
+  // Ids in the path must be whole numbers; anything else is a 400, not a database error.
+  for (const name of ['id', 'telegramId']) {
+    router.param(name, (req, res, next, value) => (/^\d{1,18}$/.test(value) ? next() : res.status(400).json({ error: 'Bad id.' })));
+  }
   // Deposit and withdrawal requests: 6 per player per 10 minutes. Each one alerts the cashiers.
   const moneyLimit = httpLimit({ windowMs: 10 * 60 * 1000, perAccount: 6, key: req => `u:${req.user.id}` });
 
@@ -118,8 +124,9 @@ function playerRouter({ manager }) {
   }));
 
   router.post('/sms/incoming', wrap(async (req, res) => {
-    const secret = req.get('x-sms-secret') || req.query.secret;
-    if (!config.smsWebhookSecret || secret !== config.smsWebhookSecret) return res.status(401).json({ error: 'bad secret' });
+    // The header is preferred; ?secret= stays for forwarder apps that can't set headers.
+    const secret = String(req.get('x-sms-secret') || req.query.secret || '');
+    if (!config.smsWebhookSecret || !sameSecret(secret, config.smsWebhookSecret)) return res.status(401).json({ error: 'bad secret' });
     // Accept the field names used by common SMS-forwarder apps.
     const b = req.body || {};
     const sender = b.from || b.sender || b.phone || b.number || '';
@@ -215,6 +222,13 @@ function playerRouter({ manager }) {
   }));
 
   return router;
+}
+
+/** Constant-time comparison, so response timing doesn't leak the secret. */
+function sameSecret(given, expected) {
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
 }
 
 module.exports = { playerRouter, toCents, wrap };

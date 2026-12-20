@@ -24,6 +24,9 @@ const FIRST_CALL_DELAY_MS = 2500;
  *
  * Round lifecycle: selecting → playing → finished | cancelled → (break) → next round.
  */
+// Shortest gap between two `cards_update` messages to one room.
+const CARDS_EVERY_MS = 150;
+
 class RoomEngine {
   constructor(roomId, { emitter, log = console, seedFn = fairness.newSeed, onBalance } = {}) {
     this.roomId = roomId;
@@ -38,6 +41,8 @@ class RoomEngine {
     this.stopped = false;
     this.nextRoundAt = null;
     this.failRetryMs = 10000;
+    this.cardsTimer = null;
+    this.lastCardsAt = 0;
   }
 
   // ---------- plumbing ----------
@@ -83,6 +88,8 @@ class RoomEngine {
   stop() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.cardsTimer);
+    this.cardsTimer = null;
   }
 
   start() {
@@ -128,7 +135,8 @@ class RoomEngine {
       seedHash,
       order: fairness.drawOrder(seed, id),
       called: [],
-      cards: new Map(),          // cardId -> { betId, userId, fromBonus, fromMain, disqualified }
+      cards: new Map(),          // cardId -> { betId, userId, fromBonus, fromMain, disqualified, pending }
+      pending: new Set(),        // purchases still being written to the database
       autoByUser: new Map(),     // userId -> boolean
       claims: new Set(),         // cardIds with a valid claim on the current number
       claimWindowEndsAt: null,
@@ -158,6 +166,7 @@ class RoomEngine {
   async closeSelection() {
     const round = this.round;
     if (!round || round.status !== 'selecting') return;
+    await this.settlePurchases(round);
     const players = this.playersOf(round);
     if (players.size < this.room.min_players) {
       await this.cancelRound(players.size === 0 ? 'no_players' : 'not_enough_players');
@@ -323,6 +332,7 @@ class RoomEngine {
       this.scheduleNextRound();
       return;
     }
+    await this.settlePurchases(round);
     await refundRound(round.id, reason, round.seed);
     round.status = 'cancelled';
     this.emitter.toRoom(this.roomId, 'round_cancelled', {
@@ -340,59 +350,76 @@ class RoomEngine {
 
   // ---------- player actions ----------
 
-  selectCard(user, cardId) {
-    return this.run(async () => {
-      const round = this.requireSelecting();
-      cardId = Number(cardId);
-      if (!getCard(cardId)) throw new GameError('BAD_CARD', 'Unknown cartela.');
-      if (user.banned) throw new GameError('BANNED', 'Your account is suspended.');
-      const existing = round.cards.get(cardId);
-      if (existing) {
-        throw new GameError(existing.userId === user.id ? 'ALREADY_YOURS' : 'TAKEN', 'This cartela is taken.');
+  /**
+   * Buys a cartela. Purchases don't wait in the room queue: the checks and the reservation below run
+   * synchronously (so two players can never both get one cartela, and nobody goes over the limit), then
+   * the database write runs in parallel with other players' purchases. Closing or cancelling the round
+   * waits for every purchase still in flight (`round.pending`).
+   */
+  async selectCard(user, cardId) {
+    if (this.stopped) return null;
+    const round = this.requireSelecting();
+    cardId = Number(cardId);
+    if (!getCard(cardId)) throw new GameError('BAD_CARD', 'Unknown cartela.');
+    if (user.banned) throw new GameError('BANNED', 'Your account is suspended.');
+    const existing = round.cards.get(cardId);
+    if (existing) {
+      throw new GameError(existing.userId === user.id ? 'ALREADY_YOURS' : 'TAKEN', 'This cartela is taken.');
+    }
+    const mine = [...round.cards.values()].filter(c => c.userId === user.id).length;
+    if (mine >= this.room.max_cards_per_user) {
+      throw new GameError('MAX_CARDS', `You can pick up to ${this.room.max_cards_per_user} cartelas.`, { max: this.room.max_cards_per_user });
+    }
+    const autoClaim = this.autoFor(round, user.id, mine + 1);
+    const entry = { betId: null, userId: user.id, fromBonus: 0, fromMain: 0, disqualified: false, pending: null };
+    round.cards.set(cardId, entry);
+    entry.pending = (async () => {
+      try {
+        // One atomic statement: round still open, stake taken (bonus first), bet and ledger rows written.
+        const stake = await wallet.placeStake(db.query, {
+          roundId: round.id, userId: user.id, cardId, amountCents: round.stakeCents, autoClaim
+        });
+        if (stake.closed) throw new GameError('SELECTION_CLOSED', 'Selection time is over. Wait for the next round.');
+        Object.assign(entry, { betId: stake.betId, fromBonus: stake.fromBonus, fromMain: stake.fromMain });
+        entry.balance = stake.balance;
+      } catch (error) {
+        if (round.cards.get(cardId) === entry) round.cards.delete(cardId);
+        throw error;
+      } finally {
+        round.pending.delete(entry.pending);
+        entry.pending = null;
       }
-      const mine = [...round.cards.values()].filter(c => c.userId === user.id).length;
-      if (mine >= this.room.max_cards_per_user) {
-        throw new GameError('MAX_CARDS', `You can pick up to ${this.room.max_cards_per_user} cartelas.`, { max: this.room.max_cards_per_user });
-      }
-      const autoClaim = this.autoFor(round, user.id, mine + 1);
-      const entry = await db.tx(async client => {
-        const { rows: [open] } = await client.query(
-          `SELECT 1 FROM rounds WHERE id = $1 AND status = 'selecting' FOR SHARE`, [round.id]
-        );
-        if (!open) throw new GameError('SELECTION_CLOSED', 'Selection time is over. Wait for the next round.');
-        const { rows } = await client.query(
-          `INSERT INTO bets (round_id, user_id, card_id, amount_cents, auto_claim)
-           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [round.id, user.id, cardId, round.stakeCents, autoClaim]
-        );
-        const betId = rows[0].id;
-        const split = await wallet.debitStake(client, user.id, round.stakeCents, { refType: 'bet', refId: betId });
-        await client.query('UPDATE bets SET from_bonus_cents = $2 WHERE id = $1', [betId, split.fromBonus]);
-        return { betId, userId: user.id, fromBonus: split.fromBonus, fromMain: split.fromMain, disqualified: false };
-      });
-      round.cards.set(cardId, entry);
-      round.autoByUser.set(user.id, autoClaim);
-      this.broadcastCards();
-      this.onBalance(user.id);
-      return this.myState(user.id);
-    });
+    })();
+    round.pending.add(entry.pending);
+    await entry.pending;
+    round.autoByUser.set(user.id, autoClaim);
+    this.broadcastCards();
+    this.onBalance(user.id, entry.balance);
+    delete entry.balance;
+    return this.myState(user.id);
   }
 
   deselectCard(user, cardId) {
     return this.run(async () => {
       const round = this.requireSelecting();
       cardId = Number(cardId);
-      const entry = round.cards.get(cardId);
+      let entry = round.cards.get(cardId);
+      if (entry && entry.pending) {
+        await entry.pending.catch(() => {});      // a purchase of this cartela is still being written
+        entry = round.cards.get(cardId);
+      }
       if (!entry || entry.userId !== user.id) throw new GameError('NOT_YOURS', 'That is not your cartela.');
-      await db.tx(async client => {
-        await client.query(`UPDATE bets SET status = 'refunded' WHERE id = $1`, [entry.betId]);
-        await wallet.refundStake(client, user.id, entry, { refType: 'bet', refId: entry.betId });
-      });
+      const balance = await wallet.returnStake(db.query, { betId: entry.betId, userId: user.id, fromBonus: entry.fromBonus, fromMain: entry.fromMain });
       round.cards.delete(cardId);
       this.broadcastCards();
-      this.onBalance(user.id);
+      this.onBalance(user.id, balance);
       return this.myState(user.id);
     });
+  }
+
+  /** Waits until no purchase of this round is still being written. */
+  async settlePurchases(round = this.round) {
+    while (round && round.pending.size) await Promise.allSettled([...round.pending]);
   }
 
   /** Auto-BINGO no longer exists: every room is played by hand. Kept so older app versions get a clear answer. */
@@ -501,7 +528,7 @@ class RoomEngine {
     const round = this.round;
     if (!round) return { roundId: null, cards: [], autoClaim: false };
     const cards = [...round.cards.entries()]
-      .filter(([, entry]) => entry.userId === userId)
+      .filter(([, entry]) => entry.userId === userId && !entry.pending)
       .map(([cardId, entry]) => ({ cardId, card: getCard(cardId), disqualified: entry.disqualified }));
     return { roundId: round.id, cards, autoClaim: false };
   }
@@ -553,8 +580,23 @@ class RoomEngine {
     this.emitter.toRoom(this.roomId, 'room_state', this.publicState());
   }
 
+  /**
+   * Tells the room which cartelas are taken. At most one message per room every CARDS_EVERY_MS: with
+   * hundreds of players buying at once, one message per purchase to everyone would be n² messages. The
+   * buyer already gets their own cartela in the purchase reply.
+   */
   broadcastCards() {
+    const wait = this.lastCardsAt + CARDS_EVERY_MS - Date.now();
+    if (wait <= 0 && !this.cardsTimer) return this.sendCards();
+    if (!this.cardsTimer) {
+      this.cardsTimer = setTimeout(() => { this.cardsTimer = null; this.sendCards(); }, Math.max(0, wait));
+    }
+  }
+
+  sendCards() {
     const round = this.round;
+    if (!round || this.stopped) return;
+    this.lastCardsAt = Date.now();
     const live = this.estimate(round);
     this.emitter.toRoom(this.roomId, 'cards_update', {
       roomId: this.roomId,

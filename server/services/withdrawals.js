@@ -49,7 +49,7 @@ async function requestWithdrawal(user, { amountCents, method, account, accountNa
     const { rows } = await client.query(
       `INSERT INTO withdrawals (user_id, amount_cents, method, account, account_name)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [user.id, amountCents, method, cleanAccount, String(accountName || '').trim().slice(0, 80) || null]
+      [user.id, amountCents, method, cleanAccount, String(accountName || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 80) || null]
     );
     try {
       await wallet.move(client, {

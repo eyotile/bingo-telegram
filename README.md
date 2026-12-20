@@ -124,9 +124,11 @@ bonus wallet once per account and once per phone number. Bonus money can be play
    set the deposit account (Telebirr name and number), minimums and bonuses.
 2. On the Android phone that holds the house Telebirr SIM, install an SMS-forwarder app that can POST to
    a URL (for example "SMS Forwarder" / "SMS to URL"). Configure:
-   - URL: `https://<your-service>/api/sms/incoming?secret=<SMS_WEBHOOK_SECRET>`
+   - URL: `https://<your-service>/api/sms/incoming`, with the header `X-SMS-Secret: <SMS_WEBHOOK_SECRET>`.
+     If the app can't set headers, `?secret=<SMS_WEBHOOK_SECRET>` on the URL also works.
    - Method POST, JSON body with the sender and text (fields `from`/`sender` and `text`/`message` are accepted)
-   - Only forward messages from Telebirr (sender `127`).
+   - Only forward messages from Telebirr (sender `127`). The server accepts only the senders listed in
+     Settings (`127` by default; sender names made of letters are easy to fake, and an empty list accepts nothing).
 3. Send a small real payment and check **Admin → Deposits → SMS inbox**. If the amount or transaction
    number wasn't recognised, adjust `smsAmountPattern` / `smsTxnPattern` in Settings to match Telebirr's
    exact wording. The default patterns were written without a real Telebirr SMS, so check them first.
@@ -136,6 +138,12 @@ number ending like the player's own phone (Telebirr prints the payer as `(2519**
 for a cashier with the reason, for example when someone else's transaction ID was entered. If a transaction ID
 is submitted twice, the cashiers are warned. A family member paying for a player is approved by hand. Check
 the payer pattern against a real SMS too; you can turn the check off in Settings (not recommended).
+SMS deposits above 5,000 Birr, or above 20,000 Birr per player in 24 hours, also wait for a person
+(both limits are in Settings).
+
+**Approving by hand.** Approve credits what the SMS says was received, or, when no SMS arrived, what the
+player entered, never more. Only the owner or a manager can type a larger amount in the dashboard, and the
+Telegram alert buttons never credit more than the SMS proves. Staff can't approve their own deposits.
 
 ### 4. Rooms
 Admin → **Rooms**: stake, winning lines, timers, minimum players, cartelas per player,

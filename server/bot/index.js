@@ -17,7 +17,6 @@ const birr = cents => (cents / 100).toFixed(2);
 function createBot() {
   if (!config.botToken) return null;
   const bot = new Bot(config.botToken);
-  const canPay = async id => staff.can(await staff.roleForTelegramId(id), 'payments');
   const appUrl = (path = '') => (config.publicUrl ? `${config.publicUrl}/${path ? `#/${path}` : ''}` : null);
 
   async function userFor(ctx, startParam = null) {
@@ -152,19 +151,22 @@ function createBot() {
   });
 
   // Admin approve / reject buttons sent with deposit and withdrawal alerts.
-  bot.callbackQuery(/^(dep|wd):(ok|no):(\d+)$/, async ctx => {
-    if (!(await canPay(ctx.from.id))) return ctx.answerCallbackQuery({ text: 'Admins only.', show_alert: true });
-    const [, kind, action, rawId] = ctx.match;
+  bot.callbackQuery(/^(dep|wd):(ok|no):(\d+)(?::(\d+))?$/, async ctx => {
+    const role = await staff.roleForTelegramId(ctx.from.id);
+    if (!staff.can(role, 'payments')) return ctx.answerCallbackQuery({ text: 'Admins only.', show_alert: true });
+    const [, kind, action, rawId, rawCents] = ctx.match;
     const id = Number(rawId);
+    // A button credits at most the amount written on it, and never more than the SMS proves.
+    const amountCents = rawCents ? Number(rawCents) : undefined;
     const reviewer = `tg:${ctx.from.id}`;
     let label;
     try {
-      if (kind === 'dep' && action === 'ok') label = `✅ Approved ${birr((await deposits.approveDeposit(id, { reviewer })).amount_cents)} Birr`;
+      if (kind === 'dep' && action === 'ok') label = `✅ Approved ${birr((await deposits.approveDeposit(id, { reviewer, role, amountCents, allowOver: false })).amount_cents)} Birr`;
       if (kind === 'dep' && action === 'no') { await deposits.rejectDeposit(id, { reviewer }); label = '❌ Rejected'; }
       if (kind === 'wd' && action === 'ok') { await withdrawals.markPaid(id, { reviewer }); label = '✅ Marked paid'; }
       if (kind === 'wd' && action === 'no') { await withdrawals.rejectWithdrawal(id, { reviewer }); label = '↩️ Rejected and refunded'; }
       await db.query('INSERT INTO audit_log (actor, action, details) VALUES ($1, $2, $3)',
-        [reviewer, `${kind}.${action}`, JSON.stringify({ id })]);
+        [reviewer, `${kind}.${action}`, JSON.stringify({ id, amountCents })]);
     } catch (error) {
       return ctx.answerCallbackQuery({ text: error.message, show_alert: true });
     }

@@ -27,7 +27,8 @@ function clientConfig() {
 
 function getPool() {
   if (!pool) {
-    pool = new Pool({ ...clientConfig(), max: 10 });
+    // 20 connections (DB_POOL_MAX): purchases now run in parallel, and Render Postgres allows ~100.
+    pool = new Pool({ ...clientConfig(), max: Number(process.env.DB_POOL_MAX) || 20 });
     // An idle connection dropped by the server (database restart, network blip) must not crash the
     // process: pg emits 'error' on the pool, and an unhandled 'error' event kills Node.
     pool.on('error', error => console.error('[db] connection lost:', error.message));

@@ -111,7 +111,7 @@ async function setPhone(telegramId, phone) {
 }
 
 async function payWelcomeBonus(client, user) {
-  const { welcomeBonusCents } = await getSettings();
+  const { welcomeBonusCents } = await getSettings(client);
   if (!(welcomeBonusCents > 0) || user.banned) return 0;
   // One at a time per phone number, so two accounts sharing a number at the same moment can't both get it.
   await client.query("SELECT pg_advisory_xact_lock(hashtext('welcome:' || $1))", [user.phone]);

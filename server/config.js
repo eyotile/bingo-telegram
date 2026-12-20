@@ -68,8 +68,14 @@ function assertProductionConfig() {
 }
 
 if (!config.sessionSecret) {
-  // Development fallback only; production refuses to start without one.
-  config.sessionSecret = 'dev-only-session-secret-change-me-0123456789';
+  if (['test', 'development'].includes(config.env) && !config.botToken) {
+    // Local development and tests only; production refuses to start without one.
+    config.sessionSecret = 'dev-only-session-secret-change-me-0123456789';
+  } else {
+    // Anything that looks deployed gets a random secret, never a known one. Sessions end on each restart.
+    config.sessionSecret = require('crypto').randomBytes(32).toString('hex');
+    console.warn('[config] SESSION_SECRET is not set: using a random one for this run.');
+  }
 }
 
 module.exports = { config, assertProductionConfig };

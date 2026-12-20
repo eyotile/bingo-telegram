@@ -20,8 +20,13 @@ const DEFAULTS = Object.freeze({
   referralBonusCents: 1000,
   // Paid once to a new player's bonus wallet when they share their phone number (once per number).
   welcomeBonusCents: 1000,
-  // SMS senders accepted by the SMS webhook (Telebirr sends from 127).
-  smsSenders: ['127', 'telebirr'],
+  // SMS senders accepted by the SMS webhook. Telebirr sends from 127; letter names are easy to spoof.
+  // An empty list accepts nothing.
+  smsSenders: ['127'],
+  // SMS deposits above this, or above the daily total per player, wait for an admin instead of
+  // approving themselves. 0 turns the limit off.
+  smsAutoApproveMaxCents: 500000,
+  smsAutoApproveDailyCents: 2000000,
   // Regexes (case-insensitive) used to read incoming Telebirr SMS. Change them if Telebirr's wording changes.
   smsAmountPattern: '(?:ETB|Birr|ብር)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
   smsTxnPattern: '(?:transaction (?:number|id)|trans(?:action)?\\.? ?(?:no|id)|ቁጥር(?:ዎ)?)\\s*(?:is|:|ነው)?\\s*([A-Z0-9]{8,14})',
@@ -40,9 +45,22 @@ const DEFAULTS = Object.freeze({
 let cache = null;
 let cacheAt = 0;
 
-async function getSettings() {
+let loading = null;
+
+/**
+ * The current settings (cached for 5 s). Code running inside a transaction must pass its `client`:
+ * asking the pool for a second connection while holding one deadlocks once every connection is held.
+ */
+async function getSettings(client = null) {
   if (cache && Date.now() - cacheAt < 5000) return cache;
-  const { rows } = await db.query('SELECT key, value FROM settings');
+  if (client) return load(client);
+  // One load at a time: a burst of requests shares it instead of each taking a connection.
+  if (!loading) loading = load(db).finally(() => { loading = null; });
+  return loading;
+}
+
+async function load(runner) {
+  const { rows } = await runner.query('SELECT key, value FROM settings');
   const stored = Object.fromEntries(rows.map(r => [r.key, r.value]));
   cache = { ...DEFAULTS, ...stored };
   cacheAt = Date.now();
@@ -75,6 +93,6 @@ async function updateSettings(changes) {
   return getSettings();
 }
 
-function clearCache() { cache = null; }
+function clearCache() { cache = null; cacheAt = 0; }
 
 module.exports = { DEFAULTS, getSettings, updateSettings, clearCache };
