@@ -138,3 +138,31 @@ test('only admins can use the approve buttons', async () => {
   await telegram.bot.handleUpdate(callback(999, `dep:ok:${d.id}`));
   assert.equal((await balances(u.id)).main, 5000);
 });
+
+test('with the mini app online, /start is one Play button and the chat asks nothing', async t => {
+  const { config } = require('../server/config');
+  const saved = config.publicUrl;
+  config.publicUrl = 'https://bingo.example';
+  t.after(() => { config.publicUrl = saved; });
+  const inviter = await createUser(10);
+
+  await telegram.bot.handleUpdate(command(1, `/start ${inviter.ref_code}`));
+  assert.equal((await db.query('SELECT referred_by FROM users WHERE telegram_id = 1')).rows[0].referred_by, inviter.id);
+  assert.equal(sentTexts().length, 1);
+  const first = sentTexts()[0].payload;
+  assert.match(first.text, /Tap to play/);
+  const [button] = first.reply_markup.inline_keyboard.flat();
+  assert.ok(button.web_app.url.startsWith('https://bingo.example'));
+  assert.ok(!sentTexts().some(c => /Choose your language/.test(c.payload.text)));
+
+  // A contact shared in the chat still pays the bonus once, then points back to Play.
+  await telegram.bot.handleUpdate(message(1, { contact: { phone_number: '0911555666', first_name: 'X', user_id: 1 } }));
+  const last = sentTexts().at(-1).payload;
+  assert.match(last.text, /welcome bonus was added/);
+  assert.ok(last.reply_markup.inline_keyboard.flat()[0].web_app);
+
+  // /play gives the button even before a phone is saved.
+  calls.length = 0;
+  await telegram.bot.handleUpdate(command(2, '/play'));
+  assert.ok(sentTexts().at(-1).payload.reply_markup.inline_keyboard.flat()[0].web_app);
+});

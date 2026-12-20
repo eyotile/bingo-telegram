@@ -50,10 +50,24 @@ function createBot() {
     return ctx.reply(t.menu, { reply_markup: mainMenu(t) });
   }
 
+  /**
+   * One message with one big Play button: the chat stays a doorway into the mini app, where the player
+   * picks a language, shares their phone and plays. `lead` is put above the prompt (e.g. "phone saved").
+   */
+  async function sendPlay(ctx, user, lead = '') {
+    const t = texts(user.language, config.brandName);
+    const prompt = user.language_chosen
+      ? t.playPrompt
+      : `🏠 ${config.brandName} Bingo\n\n👇 ለመጫወት ይጫኑ · Tap to play · Taphachuuf tuqaa`;
+    const label = user.language_chosen ? t.play : '▶️ PLAY · ይጫወቱ';
+    return ctx.reply(lead ? `${lead}\n\n${prompt}` : prompt, { reply_markup: new InlineKeyboard().webApp(label, appUrl()) });
+  }
+
   bot.command('start', async ctx => {
     if (ctx.chat.type !== 'private') return;
     const user = await userFor(ctx, ctx.match || null);
-    // A new player picks their language first; the welcome and the menu follow in that language.
+    // With the mini app online, /start is just a Play button: language and phone are asked inside the app.
+    if (config.publicUrl && !user.banned) return sendPlay(ctx, user);
     if (!user.language_chosen) return sendLanguage(ctx);
     const t = texts(user.language, config.brandName);
     await ctx.reply(t.welcome(ctx.from.first_name || ''));
@@ -68,14 +82,16 @@ function createBot() {
     const updated = await users.setPhone(ctx.from.id, contact.phone_number);
     if (!updated || !updated.phone) return ctx.reply(t.phoneInvalid);
     await ctx.reply(t.phoneSaved, { reply_markup: { remove_keyboard: true } });
-    if (updated.welcomeBonusCents > 0) await ctx.reply(t.welcomeBonusAdded(birr(updated.welcomeBonusCents)));
+    const bonus = updated.welcomeBonusCents > 0 ? t.welcomeBonusAdded(birr(updated.welcomeBonusCents)) : '';
+    if (config.publicUrl && !updated.banned) return sendPlay(ctx, updated, bonus);
+    if (bonus) await ctx.reply(bonus);
     await showMenu(ctx, updated);
   });
 
   const openApp = path => async ctx => {
     const user = await userFor(ctx);
     const t = texts(user.language, config.brandName);
-    if (!user.phone || user.banned) return showMenu(ctx, user);
+    if (user.banned) return showMenu(ctx, user);
     if (!config.publicUrl) return ctx.reply(t.noWebApp);
     const label = { '': t.play, 'wallet/deposit': t.deposit, 'wallet/withdraw': t.withdraw }[path];
     return ctx.reply(label, { reply_markup: new InlineKeyboard().webApp(label, appUrl(path)) });
@@ -121,7 +137,9 @@ function createBot() {
     const updated = await users.updatePreferences(user.id, { language: ctx.match[1] });
     await ctx.answerCallbackQuery();
     const t = texts(updated.language, config.brandName);
-    await ctx.reply(user.language_chosen ? t.languageSaved : t.welcome(ctx.from.first_name || ''));
+    const lead = user.language_chosen ? t.languageSaved : t.welcome(ctx.from.first_name || '');
+    if (config.publicUrl && !updated.banned) return sendPlay(ctx, updated, lead);
+    await ctx.reply(lead);
     return showMenu(ctx, updated);
   });
 
@@ -226,9 +244,21 @@ function createBot() {
       { command: 'language', description: 'Language' }
     ];
     await bot.api.setMyCommands(commands).catch(e => console.error('[bot] setMyCommands', e.message));
+    // What a new visitor sees in the empty chat before pressing Start, and on the bot's profile.
+    const descriptions = {
+      '': [`🏠 ${config.brandName} Bingo · live Bingo with real players.\n\nPress START, then ▶️ PLAY.\nSTART ይጫኑ፣ ከዚያ ▶️ PLAY ይጫኑ።`, `▶️ ${config.brandName} Bingo · Tap Open / PLAY to start`],
+      am: [`🏠 ${config.brandName} ቢንጎ · ከእውነተኛ ተጫዋቾች ጋር የቀጥታ ቢንጎ።\n\nSTART ይጫኑ፣ ከዚያ ▶️ PLAY ይጫኑ።`, `▶️ ${config.brandName} ቢንጎ · ለመጀመር PLAY ይጫኑ`],
+      en: [`🏠 ${config.brandName} Bingo · live Bingo with real players.\n\nPress START, then ▶️ PLAY.`, `▶️ ${config.brandName} Bingo · Tap Open / PLAY to start`],
+      om: [`🏠 ${config.brandName} Bingoo · taphattoota dhugaa wajjin.\n\nSTART tuqaa, sana booda ▶️ PLAY tuqaa.`, `▶️ ${config.brandName} Bingoo · jalqabuuf PLAY tuqaa`]
+    };
+    for (const [language_code, [description, short_description]] of Object.entries(descriptions)) {
+      const lang = language_code ? { language_code } : {};
+      await bot.api.setMyDescription(description, lang).catch(e => console.error('[bot] setMyDescription', e.message));
+      await bot.api.setMyShortDescription(short_description, lang).catch(e => console.error('[bot] setMyShortDescription', e.message));
+    }
     if (config.publicUrl) {
       await bot.api.setChatMenuButton({
-        menu_button: { type: 'web_app', text: 'Play', web_app: { url: `${config.publicUrl}/` } }
+        menu_button: { type: 'web_app', text: '▶️ PLAY', web_app: { url: `${config.publicUrl}/` } }
       }).catch(e => console.error('[bot] setChatMenuButton', e.message));
     }
     if (production) {

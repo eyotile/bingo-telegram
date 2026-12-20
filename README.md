@@ -104,7 +104,12 @@ chat list, and links like `t.me/<bot>?startapp` open the game without the chat. 
 it reads this from Telegram when it connects, then sends invite links as `t.me/<bot>?startapp=<code>` so invited
 friends land straight in the game. Without it, invite links keep using `?start=<code>`.
 
-New players choose their language first (in the bot on `/start`, or on the first screen of the mini app), then
+Telegram never opens a mini app by itself from a plain `t.me/<bot>` link or `@username`: those open the chat.
+So share the `?startapp` link. For people who still land in the chat, the bot keeps it to a single step: the empty
+chat's description says "press START, then PLAY", the chat's menu button is **▶️ PLAY**, and `/start` answers with
+one message holding one Play button (no language picker or phone request in the chat; the mini app asks for both).
+
+New players choose their language first (on the first screen of the mini app), then
 share their phone number. Sharing a phone pays the **welcome bonus** (default 10 Birr, admin **Settings**) to the
 bonus wallet once per account and once per phone number. Bonus money can be played but not withdrawn.
 
