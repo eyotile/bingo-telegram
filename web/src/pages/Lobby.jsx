@@ -5,13 +5,14 @@ import { useApp } from '../store';
 import { errorText } from '../i18n';
 import { birr, clock } from '../format';
 import { useNow } from '../hooks';
-import Modal from '../components/Modal';
+import { RulesButton, RulesModal } from '../components/Rules';
 import WalletPill from '../components/WalletPill';
 import Logo from '../components/Logo';
 import { Ball } from '../components/CallWheel';
-import { IconArrow, IconHelp, IconTrophy, IconUsers } from '../components/Icons';
+import { IconArrow, IconTrophy, IconUsers } from '../components/Icons';
 
-const RULES_KEY = 'bingo_rules_seen_v1';
+// The winning rules open once each time the app is launched (sessionStorage lasts one launch).
+const RULES_KEY = 'bingo_rules_shown';
 const WELCOME_KEY = 'bingo_welcome_seen_v1';
 
 export default function Lobby() {
@@ -20,7 +21,8 @@ export default function Lobby() {
   const [rooms, setRooms] = useState(null);
   const [error, setError] = useState('');
   const [welcome, setWelcome] = useState(() => !localStorage.getItem(WELCOME_KEY));
-  const [showRules, setShowRules] = useState(() => !localStorage.getItem(RULES_KEY));
+  const [showRules, setShowRules] = useState(() => !sessionStorage.getItem(RULES_KEY));
+  const closeRules = () => { sessionStorage.setItem(RULES_KEY, '1'); setShowRules(false); };
   const now = useNow(500);
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export default function Lobby() {
           <h1>{t('lobby.title')}</h1>
           <p className="muted small">{t('lobby.subtitle')}</p>
         </div>
-        <button className="icon-btn" onClick={() => setShowRules(true)} aria-label={t('lobby.rulesTitle')}><IconHelp /></button>
+        <RulesButton />
       </div>
 
       {error && <p className="error-text">{error}</p>}
@@ -103,16 +105,7 @@ export default function Lobby() {
         <Link to="/wallet/deposit" className="btn btn-primary btn-block deposit-cta">{t('lobby.deposit')}</Link>
       )}
 
-      {showRules && (
-        <Modal title={t('lobby.rulesTitle')} onClose={() => { localStorage.setItem(RULES_KEY, '1'); setShowRules(false); }}>
-          <ul className="rules">
-            {['lobby.rule1', 'lobby.rule2', 'lobby.rule3', 'lobby.rule4', 'lobby.rule5', 'lobby.rule6'].map(k => <li key={k}>{t(k)}</li>)}
-          </ul>
-          <button className="btn btn-primary btn-block" onClick={() => { localStorage.setItem(RULES_KEY, '1'); setShowRules(false); }}>
-            {t('lobby.gotIt')}
-          </button>
-        </Modal>
-      )}
+      {showRules && <RulesModal onClose={closeRules} />}
     </div>
   );
 }

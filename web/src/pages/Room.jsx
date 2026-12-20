@@ -1,3 +1,4 @@
+import { RulesButton } from '../components/Rules';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, clockMeasured, serverNow, syncClock } from '../api';
@@ -214,6 +215,7 @@ export default function Room() {
           <strong>{state ? state.name : '…'}</strong>
         </div>
         <WalletPill compact avatar={false} />
+        <RulesButton room={state} className="compact" />
         <button className="icon-btn" onClick={toggleSound} aria-label={t('room.sound')}><IconSound off={!sound} /></button>
       </header>
       {body}

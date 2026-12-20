@@ -1009,3 +1009,29 @@ details summary { cursor: pointer; }
 .tile-grid > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .room-line > .icon { justify-self: end; align-self: center; opacity: .45; }
 .text-warn { color: #f5a524; }
+
+/* ---------- winning rules ---------- */
+.rules-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 14px; flex: none;
+  border-radius: 14px; border: 1px solid rgba(255, 201, 60, .45); background: rgba(255, 201, 60, .12);
+  color: var(--gold); font-weight: 700; font-size: 14px;
+}
+.rules-btn.compact { height: 38px; padding: 0 10px; font-size: 13px; gap: 4px; }
+.win-rules { display: flex; flex-direction: column; gap: 14px; }
+.win-rules h3 { margin: 0 0 4px; font-size: 17px; }
+.win-rules h4 { margin: 0 0 2px; font-size: 15px; }
+.win-rules p { margin: 0; line-height: 1.45; }
+.rule-win { padding: 14px; border-radius: 18px; background: rgba(255, 201, 60, .07); border: 1px solid rgba(255, 201, 60, .25); }
+.rule-win > .muted { margin-top: 10px; }
+.line-examples { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+.line-example { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.line-example figcaption { font-size: 12px; font-weight: 600; text-align: center; }
+.mini-card { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; width: 100%; max-width: 72px; aspect-ratio: 1; }
+.mini-card span {
+  border-radius: 3px; background: rgba(255, 255, 255, .1);
+  display: flex; align-items: center; justify-content: center; font-size: 8px; line-height: 1; color: var(--gold);
+}
+.mini-card span.lit { background: var(--primary); box-shadow: 0 0 6px rgba(255, 74, 28, .6); }
+.mini-card span.free:not(.lit) { background: rgba(255, 201, 60, .2); }
+.rule-item { display: flex; gap: 12px; align-items: flex-start; }
+.rule-icon { font-size: 20px; width: 28px; flex: none; text-align: center; line-height: 1.3; }
