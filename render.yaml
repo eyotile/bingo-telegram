@@ -5,6 +5,7 @@ services:
   - type: web
     name: bingo
     runtime: node
+    region: frankfurt # closest Render region to Ethiopia
     plan: starter
     numInstances: 1
     buildCommand: npm ci && npm run build
@@ -41,5 +42,6 @@ services:
 databases:
   - name: bingo-db
     plan: basic-256mb
+    region: frankfurt # same region as the web service
     databaseName: bingo
     user: bingo
