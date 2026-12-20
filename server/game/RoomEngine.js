@@ -398,12 +398,16 @@ class RoomEngine {
 
   /**
    * BINGO claim. `marks` are the numbers the player ticked on this cartela; only ticked numbers that were
-   * really called count. The claim wins if a winning line made of those numbers uses the last ball.
-   * A claim without such a line, or one made after the next ball, disqualifies the cartela.
+   * really called count. The first claim with a complete winning line made of those numbers wins the
+   * round at once, however many balls ago the line was completed. Claims are handled one at a time, so
+   * "first" is the order they reach the server. A claim without a complete line disqualifies the cartela.
    */
   claim(user, cardId, marks) {
     return this.run(async () => {
       const round = this.round;
+      if (round && round.status === 'finished' && round.cards.has(Number(cardId))) {
+        throw new GameError('ALREADY_WON', 'Someone else called BINGO first.');
+      }
       if (!round || round.status !== 'playing' || !round.called.length) {
         throw new GameError('NOT_PLAYING', 'The game has not started.');
       }
@@ -420,14 +424,14 @@ class RoomEngine {
       const called = new Set(round.called);
       const ticked = new Set(marks.filter(n => called.has(n)));
       const { status } = claimStatus(getCard(cardId), ticked, lastNumber, round.patterns);
-      if (status === 'fresh') {
+      if (status === 'fresh' || status === 'late') {
         round.claims.add(cardId);
-        this.openClaimWindow();
+        await this.settle();
         return { ok: true, cardId, status: 'accepted' };
       }
       entry.disqualified = true;
       await db.query(`UPDATE bets SET status = 'disqualified' WHERE id = $1`, [entry.betId]);
-      const reason = status === 'late' ? 'late' : 'no_bingo';
+      const reason = 'no_bingo';
       this.emitter.toUser(user.id, 'card_disqualified', { roomId: this.roomId, roundId: round.id, cardId, reason });
       return { ok: false, cardId, status: 'disqualified', reason };
     });

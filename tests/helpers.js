@@ -81,7 +81,7 @@ async function playToEnd(engine, { claim = true } = {}) {
     const called = new Set(engine.round.called);
     const last = engine.round.called.at(-1);
     for (const [cardId, entry] of engine.round.cards) {
-      if (entry.disqualified) continue;
+      if (entry.disqualified || engine.round.status !== 'playing') continue; // the first BINGO ends the round
       const card = getCard(cardId);
       if (claimStatus(card, called, last, engine.round.patterns).status === 'fresh') {
         await engine.claim({ id: entry.userId }, cardId, card.flat().filter(n => called.has(n)));
