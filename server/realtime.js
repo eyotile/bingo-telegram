@@ -12,7 +12,7 @@ const { TokenBucket } = require('./rateLimit');
  *
  * Client → server (all with an ack callback `(result) => {}`):
  *   join_room {roomId} · leave_room {roomId} · select_card {roomId, cardId}
- *   deselect_card {roomId, cardId} · claim {roomId, cardId, marks}
+ *   deselect_card {roomId, cardId} · claim {roomId, cards: {cardId: marks}} · set_auto {roomId, enabled}
  * Server → client:
  *   room_state · cards_update · number_called · claim_window · round_result · round_cancelled
  *   card_disqualified (personal) · balance (personal)
@@ -150,7 +150,11 @@ function createRealtime(httpServer, { corsOrigin } = {}) {
       handle('select_card', async (engine, user, { cardId }) => ({ mine: await engine.selectCard(user, cardId) }));
       handle('deselect_card', async (engine, user, { cardId }) => ({ mine: await engine.deselectCard(user, cardId) }));
       handle('set_auto', async (engine, user, { enabled }) => ({ mine: await engine.setAutoClaim(user, enabled) }));
-      handle('claim', async (engine, user, { cardId, marks }) => ({ result: await engine.claim(user, cardId, marks) }));
+      // One BINGO button checks all the player's cartelas: { cards: { [cardId]: ticked numbers } }.
+      // Older app versions send one cartela: { cardId, marks }.
+      handle('claim', async (engine, user, { cardId, marks, cards }) => ({
+        result: cards !== undefined ? await engine.claimCards(user, cards) : await engine.claim(user, cardId, marks)
+      }));
     });
   }
 

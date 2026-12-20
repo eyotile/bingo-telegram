@@ -88,8 +88,11 @@ export default function Room() {
   const [sound, setSound] = useState(soundEnabled());
   const mineRef = useRef(null);
   const voiceRef = useRef(me.user.voice);
+  const [tickMode, setTickMode] = useTickMode();
+  const tickModeRef = useRef(tickMode);
   mineRef.current = s.mine;
   voiceRef.current = me.user.voice;
+  tickModeRef.current = tickMode;
 
   // Keep the countdown honest even if the phone clock is wrong.
   useEffect(() => { api.get('/api/rooms').then(d => syncClock(d.now)).catch(() => {}); }, []);
@@ -100,8 +103,11 @@ export default function Room() {
     if (!socket) return undefined;
     const join = async () => {
       const reply = await emitAck(socket, 'join_room', { roomId });
-      if (reply.ok) dispatch({ type: 'JOINED', state: reply.state, mine: reply.mine });
-      else dispatch({ type: 'ERROR', error: reply.code === 'NO_ROOM' ? t('room.notFound') : errorText(t, reply) });
+      if (reply.ok) {
+        dispatch({ type: 'JOINED', state: reply.state, mine: reply.mine });
+        // Tell the room whether to call BINGO for this player (sent again after every reconnect).
+        socket.emit('set_auto', { roomId, enabled: tickModeRef.current === 'auto' }, () => {});
+      } else dispatch({ type: 'ERROR', error: reply.code === 'NO_ROOM' ? t('room.notFound') : errorText(t, reply) });
     };
     const mineRoom = handler => data => { if (data && data.roomId === roomId) handler(data); };
     const onState = mineRoom(state => dispatch({ type: 'ROOM_STATE', state }));
@@ -130,11 +136,8 @@ export default function Room() {
       if (won) haptic('success');
     });
     const onCancelled = mineRoom(data => dispatch({ type: 'CANCELLED', data }));
-    const onDq = mineRoom(data => {
-      dispatch({ type: 'DISQUALIFIED', data });
-      haptic('error');
-      toast(`${t('room.cartela', { id: data.cardId })}: ${t(`room.dq.${data.reason}`)}`, 'error');
-    });
+    const onDq = mineRoom(data => dispatch({ type: 'DISQUALIFIED', data }));
+    const onAuto = mineRoom(() => { haptic('success'); toast(`⚡ ${t('room.autoClaimed')}`, 'success'); });
 
     socket.on('connect', join);
     socket.on('room_state', onState);
@@ -144,6 +147,7 @@ export default function Room() {
     socket.on('round_result', onResult);
     socket.on('round_cancelled', onCancelled);
     socket.on('card_disqualified', onDq);
+    socket.on('auto_bingo', onAuto);
     if (socket.connected) join();
     return () => {
       pending.forEach(clearTimeout);
@@ -156,6 +160,7 @@ export default function Room() {
       socket.off('round_result', onResult);
       socket.off('round_cancelled', onCancelled);
       socket.off('card_disqualified', onDq);
+      socket.off('auto_bingo', onAuto);
       socket.emit('leave_room', { roomId }, () => {});
     };
   }, [socket, roomId, t, toast]);
@@ -170,7 +175,6 @@ export default function Room() {
 
   // The numbers the player ticked on each cartela this round. Kept for the round, even if the app reloads.
   const [ticks, toggleTick, replaceTicks] = useTicks(s.mine && s.mine.roundId);
-  const [tickMode, setTickMode] = useTickMode();
   const calledNow = s.state && s.state.round ? s.state.round.called : null;
   // In auto mode every called number on the player's cartelas counts as ticked, on top of any they ticked by
   // hand. The server checks a claim the same way in both modes: only numbers really called count.
@@ -188,7 +192,8 @@ export default function Room() {
     // Going back to manual keeps what auto had ticked, so no cell is suddenly unmarked mid-game.
     if (mode === 'manual' && tickMode === 'auto') replaceTicks(marks);
     setTickMode(mode);
-  }, [tickMode, marks, replaceTicks, setTickMode]);
+    socket.emit('set_auto', { roomId, enabled: mode === 'auto' }, () => {});
+  }, [tickMode, marks, replaceTicks, setTickMode, socket, roomId]);
   const tick = useCallback((cardId, n) => {
     const already = (ticks[cardId] || []).includes(n);
     if (!already && !(calledNow || []).includes(n)) {
@@ -199,14 +204,20 @@ export default function Room() {
     toggleTick(cardId, n);
   }, [ticks, calledNow, toggleTick, toast, t]);
 
-  const claim = useCallback(async cardId => {
+  // One BINGO button: the server checks every cartela the player still has in the round.
+  const claim = useCallback(async () => {
     haptic('heavy');
-    const reply = await emitAck(socket, 'claim', { roomId, cardId, marks: marks[cardId] || [] });
+    const cards = {};
+    for (const c of (s.mine ? s.mine.cards : [])) if (!c.disqualified) cards[c.cardId] = marks[c.cardId] || [];
+    const reply = await emitAck(socket, 'claim', { roomId, cards });
     if (!reply.ok) return toast(errorText(t, reply), 'error');
     const r = reply.result;
     if (r.status === 'accepted') { haptic('success'); toast(t('room.claimAccepted'), 'success'); }
+    else if (r.status === 'late') { haptic('error'); toast(t('room.dq.late'), 'error'); }
     else if (r.status === 'disqualified') {
-      dispatch({ type: 'DISQUALIFIED', data: { roundId: s.mine.roundId, cardId } });
+      haptic('error');
+      toast(t('room.dq.all'), 'error');
+      for (const cardId of r.cardIds || [r.cardId]) dispatch({ type: 'DISQUALIFIED', data: { roundId: s.mine.roundId, cardId } });
     }
   }, [socket, roomId, toast, t, s.mine, marks]);
 
@@ -364,21 +375,18 @@ function GameView({ state, mine, t, onClaim, marks, onTick, tickMode, onTickMode
               />
             </div>
           ))}
-          {cards.length > 0 && (
-            <p className="muted tiny center">{tickMode === 'auto' ? `⚡ ${t('room.tickAutoHint')}` : `✋ ${t('room.tickRules')}`}</p>
-          )}
+          {/* In Auto, the bar at the bottom already says BINGO is called for the player. */}
+          {cards.length > 0 && tickMode !== 'auto' && <p className="muted tiny center">✋ {t('room.tickRules')}</p>}
         </div>
       </div>
 
-      {/* Pinned to the bottom of the screen, so the button is in reach the moment a number completes a line,
-          even on small phones where the cartelas sit below the called-numbers board. */}
+      {/* Pinned to the bottom of the screen, so BINGO is in reach the moment a number completes a line, even on
+          small phones where the cartelas sit below the called-numbers board. One button checks every cartela. */}
       {cards.some(c => !c.disqualified) && (
         <div className={`claim-dock ${windowOpen ? 'hot' : ''}`}>
-          {cards.filter(c => !c.disqualified).map(c => (
-            <button key={c.cardId} className="btn bingo-btn" disabled={!last} onClick={() => onClaim(c.cardId)}>
-              {t('room.bingo')}{cards.length > 1 && <small> #{c.cardId}</small>}
-            </button>
-          ))}
+          {tickMode === 'auto'
+            ? <div className="auto-bingo">⚡ {t('room.strictAuto')}</div>
+            : <button className="btn bingo-btn" disabled={!last} onClick={onClaim}>{t('room.bingo')}</button>}
         </div>
       )}
     </div>

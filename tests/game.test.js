@@ -161,16 +161,44 @@ test('the first BINGO pauses the game; nobody else calls BINGO in the window, so
   await assertLedgerConsistent(assert);
 });
 
+/** Cartela and row pairs that share a number, so both rows can be completed by the same ball. */
+function sharedRows(cardA) {
+  const { CARD_IDS } = require('../server/game/bingo');
+  const A = getCard(cardA);
+  for (const id of CARD_IDS) {
+    if (id === cardA) continue;
+    const B = getCard(id);
+    for (let ra = 0; ra < 5; ra++) for (let rb = 0; rb < 5; rb++) {
+      const x = A[ra].find(n => n && B[rb].includes(n));
+      if (x) return { cardB: id, rowA: A[ra].filter(Boolean), rowB: B[rb].filter(Boolean), x };
+    }
+  }
+  throw new Error('no shared row');
+}
+
+/** Puts the rows first in the draw, so the shared number completes both on the same ball. */
+function rigOrder(engine, { rowA, rowB, x }) {
+  const first = [...new Set([...rowA, ...rowB].filter(n => n !== x)), x];
+  engine.round.order = [...first, ...engine.round.order.filter(n => !first.includes(n))];
+}
+
 test('two valid BINGOs in the same claim window share the prize, whoever\'s phone was faster', async () => {
-  const { a, b, rec, engine } = await strictSetup();
-  // Call until both cartelas have a complete line.
-  const hasLine = id => claimStatus(getCard(id), new Set(engine.round.called), engine.round.called.at(-1), engine.round.patterns).status !== 'none';
-  while (!(hasLine(1) && hasLine(2))) await engine.run(() => engine.callNext());
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 10000 });
+  const rec = recorder();
+  const engine = manualEngine(STRICT_ROOM, rec);
+  await engine.start();
+  const shared = sharedRows(1);
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, shared.cardB);
+  await engine.run(() => engine.closeSelection());
+  rigOrder(engine, shared);
+  while (engine.round.called.at(-1) !== shared.x) await engine.run(() => engine.callNext());
   assert.equal((await engine.claim(a, 1, ticked(engine, 1))).status, 'accepted');
-  assert.equal((await engine.claim(b, 2, ticked(engine, 2))).status, 'accepted', 'the second phone is still in time');
+  assert.equal((await engine.claim(b, shared.cardB, ticked(engine, shared.cardB))).status, 'accepted', 'the second phone is still in time');
   await engine.run(() => engine.settle());
   const result = rec.of('round_result')[0].data;
-  assert.deepEqual(result.winners.map(w => w.cardId), [1, 2]);
+  assert.deepEqual(result.winners.map(w => w.cardId), [1, shared.cardB].sort((x, y) => x - y));
   assert.deepEqual(result.winners.map(w => w.prizeCents), [1600, 1600]);
   await assertLedgerConsistent(assert);
 });
@@ -195,17 +223,40 @@ test('strict room: a false claim disqualifies the cartela', async () => {
   assert.equal(bet.status, 'disqualified');
 });
 
-test('a BINGO pressed some balls after the line was completed still wins if nobody was first', async () => {
+test('a line counts only until the next number is called (with a short grace for slow phones)', async () => {
   const { a, rec, engine } = await strictSetup();
   await callUntilFresh(engine, 1);
-  // The player missed the moment and the game went on.
+  // The player didn't press before the next number. If BINGO reaches the server within the grace period
+  // after that call, it still counts for the line completed by the number before.
   const isFresh = () => claimStatus(getCard(1), new Set(engine.round.called), engine.round.called.at(-1), engine.round.patterns).status === 'fresh';
-  do { await engine.run(() => engine.callNext()); } while (isFresh());
+  await engine.run(() => engine.callNext());
+  if (!isFresh()) {
+    engine.round.lastCallAt = Date.now() - 3000; // grace over: the line was let pass
+    const late = await engine.claim(a, 1, ticked(engine, 1));
+    assert.equal(late.status, 'late');
+    // A missed line costs nothing: the cartela keeps playing.
+    assert.equal(engine.round.cards.get(1).disqualified, false);
+    assert.equal(rec.of('card_disqualified').length, 0);
+    engine.round.lastCallAt = Date.now(); // the same press, but right after the next call
+  }
   const res = await engine.claim(a, 1, ticked(engine, 1));
   assert.equal(res.status, 'accepted');
   await engine.run(() => engine.settle());
   assert.deepEqual(rec.of('round_result')[0].data.winners.map(w => w.cardId), [1]);
   await assertLedgerConsistent(assert);
+});
+
+test('a line missed for two numbers is late even within the grace period', async () => {
+  const { a, engine } = await strictSetup();
+  await callUntilFresh(engine, 1);
+  const lineDone = engine.round.called.length;
+  const isFresh = () => claimStatus(getCard(1), new Set(engine.round.called), engine.round.called.at(-1), engine.round.patterns).status === 'fresh';
+  while (engine.round.called.length < lineDone + 2 || isFresh()) await engine.run(() => engine.callNext());
+  // Was any line of the cartela completed by the number before the newest one? Then this case doesn't apply.
+  const before = engine.round.called.slice(0, -1);
+  if (claimStatus(getCard(1), new Set(before), before.at(-1), engine.round.patterns).status === 'fresh') return;
+  engine.round.lastCallAt = Date.now();
+  assert.equal((await engine.claim(a, 1, ticked(engine, 1))).status, 'late');
 });
 
 test('nothing is claimed automatically: without a BINGO the round runs out of balls and is refunded', async () => {
@@ -241,10 +292,74 @@ test('only ticked numbers count: a line with an unticked number is not a BINGO',
   assert.equal(res2.status, 'disqualified');
 });
 
-test('the old Auto-BINGO switch does nothing', async () => {
-  const { a, engine } = await strictSetup();
+test('one BINGO button checks all the player\'s cartelas', async () => {
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 10000 });
+  const rec = recorder();
+  const engine = manualEngine(STRICT_ROOM, rec);
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(a, 2);
+  await engine.selectCard(b, 3);
+  await engine.run(() => engine.closeSelection());
+  await callUntilFresh(engine, 2);
+  const res = await engine.claimCards(a, { 1: ticked(engine, 1), 2: ticked(engine, 2) });
+  assert.equal(res.status, 'accepted');
+  assert.ok(res.cardIds.includes(2));
+  assert.ok(engine.round.claims.has(2));
+  await engine.run(() => engine.settle());
+  assert.ok(rec.of('round_result')[0].data.winners.some(w => w.cardId === 2));
+  await assertLedgerConsistent(assert);
+});
+
+test('a false BINGO from the one button takes all the player\'s cartelas out of the round', async () => {
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 10000 });
+  const rec = recorder();
+  const engine = manualEngine(STRICT_ROOM, rec);
+  await engine.start();
+  await engine.selectCard(a, 1);
+  await engine.selectCard(a, 2);
+  await engine.selectCard(b, 3);
+  await engine.run(() => engine.closeSelection());
+  await engine.run(() => engine.callNext());
+  const res = await engine.claimCards(a, { 1: ticked(engine, 1), 2: ticked(engine, 2) });
+  assert.equal(res.status, 'disqualified');
+  assert.deepEqual(res.cardIds.sort(), [1, 2]);
+  assert.equal(rec.of('card_disqualified').length, 2);
+  const { rows } = await db.query(`SELECT card_id, status FROM bets WHERE user_id = $1 ORDER BY card_id`, [a.id]);
+  assert.deepEqual(rows.map(r => r.status), ['disqualified', 'disqualified']);
+  assert.equal(engine.round.cards.get(3).disqualified, false, 'the other player is not affected');
+  await assert.rejects(engine.claimCards(a, {}), { code: 'DISQUALIFIED' });
+  await assert.rejects(engine.claimCards(a, [1]), { code: 'BAD_MARKS' });
+});
+
+test('Auto players: the server calls BINGO for them when the number shows', async () => {
+  const a = await createUser(1, { main: 10000 });
+  const b = await createUser(2, { main: 10000 });
+  const rec = recorder();
+  const engine = manualEngine(STRICT_ROOM, rec, { autoDelayMs: 5 });
+  await engine.start();
   const mine = await engine.setAutoClaim(a, true);
-  assert.equal(mine.autoClaim, false);
+  assert.equal(mine.autoClaim, true);
+  await engine.selectCard(a, 1);
+  await engine.selectCard(b, 2);
+  await engine.run(() => engine.closeSelection());
+  const bet = (await db.query('SELECT auto_claim FROM bets WHERE card_id = 1')).rows[0];
+  assert.equal(bet.auto_claim, true);
+  await callUntilFresh(engine, 1);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  await engine.run(async () => {});
+  assert.ok(engine.round.claims.has(1), 'claimed without pressing BINGO');
+  assert.deepEqual(rec.of('auto_bingo')[0].data.cardIds, [1]);
+  assert.equal(rec.of('auto_bingo')[0].to, `user:${a.id}`);
+  assert.ok(rec.of('claim_window').length);
+  await engine.run(() => engine.settle());
+  assert.deepEqual(rec.of('round_result')[0].data.winners.map(w => w.cardId), [1]);
+  // Switching back to Manual stops it.
+  assert.equal((await engine.setAutoClaim(a, false)).autoClaim, false);
+  engine.stop();
+  await assertLedgerConsistent(assert);
 });
 
 test('ties split the prize equally; leftover santim stays with the house', async () => {

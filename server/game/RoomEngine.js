@@ -16,6 +16,13 @@ class GameError extends Error {
 }
 
 const FIRST_CALL_DELAY_MS = 2500;
+// A line counts only if BINGO is pressed before the next number is called. A press that reaches the server
+// up to this long after the next call still counts for the previous number: the app shows each number
+// 0.7 s after the server calls it, and a slow network needs a moment more.
+const CLAIM_GRACE_MS = 2000;
+// Auto-BINGO claims when the number appears on players' phones (the app's 0.7 s playout delay), not
+// before anyone can see it.
+const AUTO_CLAIM_DELAY_MS = 700;
 
 /**
  * Runs the rounds of one room. All state changes go through `this.run()`, a per-room queue, so the
@@ -28,7 +35,7 @@ const FIRST_CALL_DELAY_MS = 2500;
 const CARDS_EVERY_MS = 150;
 
 class RoomEngine {
-  constructor(roomId, { emitter, log = console, seedFn = fairness.newSeed, onBalance } = {}) {
+  constructor(roomId, { emitter, log = console, seedFn = fairness.newSeed, onBalance, autoDelayMs = AUTO_CLAIM_DELAY_MS } = {}) {
     this.roomId = roomId;
     this.emitter = emitter;            // { toRoom(roomId, event, data), toUser(userId, event, data) }
     this.log = log;
@@ -43,6 +50,9 @@ class RoomEngine {
     this.failRetryMs = 10000;
     this.cardsTimer = null;
     this.lastCardsAt = 0;
+    this.autoDelayMs = autoDelayMs;
+    this.autoTimer = null;
+    this.autoUsers = new Set();        // players who chose Auto: the server ticks and calls BINGO for them
   }
 
   // ---------- plumbing ----------
@@ -89,7 +99,9 @@ class RoomEngine {
     this.stopped = true;
     clearTimeout(this.timer);
     clearTimeout(this.cardsTimer);
+    clearTimeout(this.autoTimer);
     this.cardsTimer = null;
+    this.autoTimer = null;
   }
 
   start() {
@@ -137,9 +149,9 @@ class RoomEngine {
       called: [],
       cards: new Map(),          // cardId -> { betId, userId, fromBonus, fromMain, disqualified, pending }
       pending: new Set(),        // purchases still being written to the database
-      autoByUser: new Map(),     // userId -> boolean
       claims: new Set(),         // cardIds with a valid claim on the current number
       claimWindowEndsAt: null,
+      lastCallAt: null,
       selectingEndsAt: Date.now() + this.room.selection_seconds * 1000,
       potCents: 0,
       feePercent: 0,
@@ -194,6 +206,7 @@ class RoomEngine {
     }
     const number = round.order[round.called.length];
     round.called.push(number);
+    round.lastCallAt = Date.now();
     const saved = db.query('UPDATE rounds SET called = array_append(called, $2) WHERE id = $1', [round.id, number]);
     // Sent to every phone in the room at once, stamped with the server time of the call: the app shows and
     // announces it at that time plus a small fixed delay, so phones on fast and slow networks see it together.
@@ -203,10 +216,58 @@ class RoomEngine {
     });
     await saved;
 
-    // Every room is played by hand: players tick the called numbers on their cartelas and press BINGO.
-    // Nothing is claimed for them, so the next ball simply follows after the call interval.
-    // After the last ball, give manual players one more interval to claim before ending.
+    // Manual players tick the numbers and press BINGO before the next call; Auto players are claimed for
+    // when the number shows on their phones. After the last ball, there is one more interval to claim.
     this.schedule(this.room.call_interval_ms, () => this.callNext());
+    if (this.autoCards(round).length) {
+      clearTimeout(this.autoTimer);
+      this.autoTimer = setTimeout(() => {
+        this.autoTimer = null;
+        this.run(() => this.autoClaim(round)).catch(error => this.fail(error));
+      }, this.autoDelayMs);
+    }
+  }
+
+  /** The cartelas in the round whose players chose Auto and that can still win. */
+  autoCards(round = this.round) {
+    if (!this.autoUsers.size || !round) return [];
+    return [...round.cards.entries()]
+      .filter(([cardId, e]) => this.autoUsers.has(e.userId) && !e.disqualified && !round.claims.has(cardId))
+      .map(([cardId]) => cardId);
+  }
+
+  /** Calls BINGO for every Auto cartela whose line is complete in time. */
+  autoClaim(round, userId = null) {
+    if (this.round !== round || round.status !== 'playing' || !round.called.length) return [];
+    const called = new Set(round.called);
+    const won = this.autoCards(round)
+      .filter(cardId => userId === null || round.cards.get(cardId).userId === userId)
+      .filter(cardId => this.lineStatus(round, cardId, called) === 'fresh');
+    if (!won.length) return [];
+    for (const cardId of won) round.claims.add(cardId);
+    for (const id of new Set(won.map(cardId => round.cards.get(cardId).userId))) {
+      const cardIds = won.filter(cardId => round.cards.get(cardId).userId === id);
+      this.emitter.toUser(id, 'auto_bingo', { roomId: this.roomId, roundId: round.id, cardIds });
+    }
+    this.openClaimWindow();
+    return won;
+  }
+
+  /**
+   * Whether `numbers` (called numbers the player has ticked) make a line on the cartela in time:
+   * 'fresh' — the line was completed by the newest number, or by the one before it if the next call was
+   *           less than CLAIM_GRACE_MS ago;
+   * 'late'  — there is a line, but the player let the next number be called first;
+   * 'none'  — no complete line.
+   */
+  lineStatus(round, cardId, numbers) {
+    const card = getCard(cardId);
+    const called = round.called;
+    const last = called[called.length - 1];
+    const { status } = claimStatus(card, numbers, last, round.patterns);
+    if (status !== 'late' || called.length < 2 || Date.now() - round.lastCallAt > CLAIM_GRACE_MS) return status;
+    const before = new Set([...numbers].filter(n => n !== last));
+    return claimStatus(card, before, called[called.length - 2], round.patterns).status === 'fresh' ? 'fresh' : 'late';
   }
 
   openClaimWindow() {
@@ -370,7 +431,7 @@ class RoomEngine {
     if (mine >= this.room.max_cards_per_user) {
       throw new GameError('MAX_CARDS', `You can pick up to ${this.room.max_cards_per_user} cartelas.`, { max: this.room.max_cards_per_user });
     }
-    const autoClaim = this.autoFor(round, user.id, mine + 1);
+    const autoClaim = this.autoUsers.has(user.id);
     const entry = { betId: null, userId: user.id, fromBonus: 0, fromMain: 0, disqualified: false, pending: null };
     round.cards.set(cardId, entry);
     entry.pending = (async () => {
@@ -392,7 +453,6 @@ class RoomEngine {
     })();
     round.pending.add(entry.pending);
     await entry.pending;
-    round.autoByUser.set(user.id, autoClaim);
     this.broadcastCards();
     this.onBalance(user.id, entry.balance);
     delete entry.balance;
@@ -422,57 +482,82 @@ class RoomEngine {
     while (round && round.pending.size) await Promise.allSettled([...round.pending]);
   }
 
-  /** Auto-BINGO no longer exists: every room is played by hand. Kept so older app versions get a clear answer. */
-  setAutoClaim(user) {
-    return this.run(async () => this.myState(user.id));
+  /**
+   * The player's choice of Auto (the server ticks and calls BINGO for them) or Manual. The app sends it when
+   * it joins a room and whenever the player switches. Switching to Auto mid-game claims at once a line
+   * that is still in time.
+   */
+  setAutoClaim(user, enabled) {
+    return this.run(async () => {
+      if (enabled) this.autoUsers.add(user.id); else this.autoUsers.delete(user.id);
+      if (enabled && this.round) this.autoClaim(this.round, user.id);
+      return this.myState(user.id);
+    });
+  }
+
+  /** BINGO for one cartela (older app versions). See claimCards. */
+  claim(user, cardId, marks) {
+    if (!Array.isArray(marks)) return Promise.reject(new GameError('BAD_MARKS', 'Send the numbers you ticked on this cartela.'));
+    return this.claimCards(user, { [cardId]: marks }, [Number(cardId)]);
   }
 
   /**
-   * BINGO claim. `marks` are the numbers the player ticked on this cartela; only ticked numbers that were
-   * really called count. The first claim with a complete winning line made of those numbers wins the
-   * round at once, however many balls ago the line was completed. Claims are handled one at a time, so
-   * "first" is the order they reach the server. A claim without a complete line disqualifies the cartela.
+   * The BINGO button: checks every cartela the player has in the round. `marksByCard` maps a cartela to the
+   * numbers ticked on it; only ticked numbers that were really called count.
+   *  - A line completed in time (see lineStatus) is accepted. The first valid BINGO pauses the game and opens
+   *    the claim window; everyone with a valid BINGO during the window shares the prize.
+   *  - A line the player let pass (the next number was called first) no longer counts. Nothing is lost:
+   *    the cartelas keep playing for another line.
+   *  - No complete line at all is a false BINGO: the cartelas checked are out of this round.
    */
-  claim(user, cardId, marks) {
+  claimCards(user, marksByCard, only = null) {
     return this.run(async () => {
       const round = this.round;
-      if (round && round.status === 'finished' && round.cards.has(Number(cardId))) {
+      if (!marksByCard || typeof marksByCard !== 'object' || Array.isArray(marksByCard)) {
+        throw new GameError('BAD_MARKS', 'Send the numbers you ticked on your cartelas.');
+      }
+      const mineAll = round ? [...round.cards.entries()].filter(([, e]) => e.userId === user.id) : [];
+      const mine = only ? mineAll.filter(([cardId]) => only.includes(cardId)) : mineAll;
+      if (round && round.status === 'finished' && mine.length) {
         throw new GameError('ALREADY_WON', 'The claim window is closed: someone else called BINGO first.');
       }
       if (!round || round.status !== 'playing' || !round.called.length) {
         throw new GameError('NOT_PLAYING', 'The game has not started.');
       }
-      cardId = Number(cardId);
-      const entry = round.cards.get(cardId);
-      if (!entry || entry.userId !== user.id) throw new GameError('NOT_YOURS', 'That is not your cartela.');
-      if (entry.disqualified) throw new GameError('DISQUALIFIED', 'This cartela was disqualified.');
-      if (round.claims.has(cardId)) return { ok: true, cardId, status: 'accepted' };
-      if (!Array.isArray(marks) || marks.length > 25 || !marks.every(Number.isInteger)) {
-        throw new GameError('BAD_MARKS', 'Send the numbers you ticked on this cartela.');
-      }
+      if (!mine.length) throw new GameError('NOT_YOURS', 'That is not your cartela.');
+      const live = mine.filter(([, e]) => !e.disqualified);
+      if (!live.length) throw new GameError('DISQUALIFIED', 'This cartela was disqualified.');
 
-      const lastNumber = round.called[round.called.length - 1];
+      const already = live.filter(([cardId]) => round.claims.has(cardId)).map(([cardId]) => cardId);
       const called = new Set(round.called);
-      const ticked = new Set(marks.filter(n => called.has(n)));
-      const { status } = claimStatus(getCard(cardId), ticked, lastNumber, round.patterns);
-      if (status === 'fresh' || status === 'late') {
-        round.claims.add(cardId);
-        // The first valid BINGO pauses the game and opens the room's claim window. Everyone else with a valid
-        // BINGO who presses during the window shares the prize, so a slower phone or network doesn't lose
-        // a tie. The round is settled when the window closes.
-        this.openClaimWindow();
-        return { ok: true, cardId, status: 'accepted' };
+      const status = new Map();
+      for (const [cardId] of live) {
+        if (round.claims.has(cardId)) continue;
+        const marks = marksByCard[cardId] === undefined ? [] : marksByCard[cardId];
+        if (!Array.isArray(marks) || marks.length > 25 || !marks.every(Number.isInteger)) {
+          throw new GameError('BAD_MARKS', 'Send the numbers you ticked on your cartelas.');
+        }
+        status.set(cardId, this.lineStatus(round, cardId, new Set(marks.filter(n => called.has(n)))));
       }
-      entry.disqualified = true;
-      await db.query(`UPDATE bets SET status = 'disqualified' WHERE id = $1`, [entry.betId]);
+      const won = [...status].filter(([, st]) => st === 'fresh').map(([cardId]) => cardId);
+      if (won.length || already.length) {
+        for (const cardId of won) round.claims.add(cardId);
+        this.openClaimWindow();
+        const cardIds = [...already, ...won];
+        return { ok: true, cardId: cardIds[0], cardIds, status: 'accepted' };
+      }
+      if ([...status.values()].includes('late')) {
+        return { ok: false, status: 'late', reason: 'late' };
+      }
       const reason = 'no_bingo';
-      this.emitter.toUser(user.id, 'card_disqualified', { roomId: this.roomId, roundId: round.id, cardId, reason });
-      return { ok: false, cardId, status: 'disqualified', reason };
+      const out = live.map(([cardId]) => cardId);
+      for (const [, entry] of live) entry.disqualified = true;
+      await db.query(`UPDATE bets SET status = 'disqualified' WHERE id = ANY($1::bigint[])`, [live.map(([, e]) => e.betId)]);
+      for (const cardId of out) {
+        this.emitter.toUser(user.id, 'card_disqualified', { roomId: this.roomId, roundId: round.id, cardId, reason });
+      }
+      return { ok: false, cardId: out[0], cardIds: out, status: 'disqualified', reason };
     });
-  }
-
-  autoFor() {
-    return false; // every cartela is played by hand
   }
 
   requireSelecting() {
@@ -526,11 +611,12 @@ class RoomEngine {
 
   myState(userId) {
     const round = this.round;
-    if (!round) return { roundId: null, cards: [], autoClaim: false };
+    const autoClaim = this.autoUsers.has(userId);
+    if (!round) return { roundId: null, cards: [], autoClaim };
     const cards = [...round.cards.entries()]
       .filter(([, entry]) => entry.userId === userId && !entry.pending)
       .map(([cardId, entry]) => ({ cardId, card: getCard(cardId), disqualified: entry.disqualified }));
-    return { roundId: round.id, cards, autoClaim: false };
+    return { roundId: round.id, cards, autoClaim };
   }
 
   summary() {
@@ -567,7 +653,7 @@ class RoomEngine {
       const needed = Math.min(...lines.map(line => line.cells.filter(([r, c]) => card[r][c] !== FREE && !called.has(card[r][c])).length));
       return {
         cardId, userId: entry.userId, disqualified: entry.disqualified, needed, card,
-        auto: round.autoByUser.get(entry.userId) !== false, claimed: round.claims.has(cardId)
+        auto: this.autoUsers.has(entry.userId), claimed: round.claims.has(cardId)
       };
     }).sort((a, b) => a.needed - b.needed || a.cardId - b.cardId);
     return {

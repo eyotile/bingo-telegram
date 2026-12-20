@@ -214,7 +214,10 @@ test('SMS auto-approval: only sender 127, and large amounts wait for an admin', 
 
 test('non-numeric ids are a 400, and socket errors never leak database messages', async () => {
   assert.equal((await api('GET', '/api/rounds/abc/verify')).status, 400);
+  // Not player #1: the socket-spam test above drains that player's rate limit, which refills over seconds.
+  await createUser(90);
   const u = await createUser(1, { main: 0 });
+  assert.notEqual(u.id, 1);
   await ctx.manager.start({ autoStart: false });
   const socket = connect(base, { auth: { token: session.sign({ uid: u.id }) }, transports: ['websocket'] });
   const errorLog = console.error;
