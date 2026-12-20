@@ -21,8 +21,8 @@ async function resetDb() {
 
 async function createUser(telegramId, { main = 0, bonus = 0, phone = '0911001234', referredBy = null, isAgent = false, agentRate = 0 } = {}) {
   const { rows } = await db.query(
-    `INSERT INTO users (telegram_id, first_name, ref_code, phone, main_cents, bonus_cents, referred_by, is_agent, agent_rate_pct)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+    `INSERT INTO users (telegram_id, first_name, ref_code, phone, main_cents, bonus_cents, referred_by, is_agent, agent_rate_pct, language_chosen)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true) RETURNING *`,
     [telegramId, `P${telegramId}`, `REF${String(telegramId).padStart(4, '0')}`, phone, main, bonus, referredBy, isAgent, agentRate]
   );
   // Opening balances go through the ledger too, so balance == SUM(ledger) holds for every user.

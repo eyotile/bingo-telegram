@@ -1,6 +1,6 @@
 'use strict';
 
-const { db, resetDb, createUser, balances } = require('./helpers');
+const { db, resetDb, createUser, balances, assertLedgerConsistent } = require('./helpers');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createBot } = require('../server/bot');
@@ -58,9 +58,47 @@ test('/start with an invite code registers the player and asks for their phone',
   await telegram.bot.handleUpdate(command(1, `/start ${inviter.ref_code}`));
   const { rows } = await db.query('SELECT * FROM users WHERE telegram_id = 1');
   assert.equal(rows[0].referred_by, inviter.id);
+  // A new player chooses a language first, asked in all three languages.
+  const picker = sentTexts().at(-1).payload;
+  assert.match(picker.text, /ቋንቋ ይምረጡ · Choose your language · Afaan filadhaa/);
+  assert.deepEqual(picker.reply_markup.inline_keyboard.flat().map(b => b.callback_data), ['lang:am', 'lang:en', 'lang:om']);
+
+  await telegram.bot.handleUpdate(callback(1, 'lang:en'));
+  const after = (await db.query('SELECT language, language_chosen FROM users WHERE telegram_id = 1')).rows[0];
+  assert.deepEqual(after, { language: 'en', language_chosen: true });
+  assert.ok(sentTexts().some(c => /Welcome to/.test(c.payload.text)));
   const ask = sentTexts().at(-1).payload;
   assert.match(ask.text, /share your phone/i);
+  assert.match(ask.text, /10\.00 Birr welcome bonus/);
   assert.equal(ask.reply_markup.keyboard[0][0].request_contact, true);
+
+  // Once the language is set, /start goes straight to the welcome and the menu.
+  const before = sentTexts().length;
+  await telegram.bot.handleUpdate(command(1, '/start'));
+  assert.ok(!sentTexts().slice(before).some(c => /Choose your language/.test(c.payload.text)));
+});
+
+test('sharing a phone pays the welcome bonus once per account and once per phone number', async () => {
+  await telegram.bot.handleUpdate(command(1, '/start'));
+  await telegram.bot.handleUpdate(callback(1, 'lang:en'));
+  await telegram.bot.handleUpdate(message(1, { contact: { phone_number: '0911555666', first_name: 'X', user_id: 1 } }));
+  const first = (await db.query('SELECT id, bonus_cents, main_cents FROM users WHERE telegram_id = 1')).rows[0];
+  assert.equal(first.bonus_cents, 1000);
+  assert.equal(first.main_cents, 0);
+  assert.ok(sentTexts().some(c => /10\.00 Birr welcome bonus was added/.test(c.payload.text)));
+
+  // Sharing again pays nothing more.
+  await telegram.bot.handleUpdate(message(1, { contact: { phone_number: '0911555666', first_name: 'X', user_id: 1 } }));
+  assert.equal((await balances(first.id)).bonus, 1000);
+
+  // Another Telegram account with the same number gets nothing.
+  await telegram.bot.handleUpdate(command(2, '/start'));
+  await telegram.bot.handleUpdate(message(2, { contact: { phone_number: '+251 911 555 666', first_name: 'Y', user_id: 2 } }));
+  assert.equal((await db.query('SELECT bonus_cents FROM users WHERE telegram_id = 2')).rows[0].bonus_cents, 0);
+
+  const { rows } = await db.query("SELECT COUNT(*)::int AS n FROM ledger WHERE kind = 'welcome_bonus'");
+  assert.equal(rows[0].n, 1);
+  await assertLedgerConsistent(assert);
 });
 
 test('sharing your own contact saves the phone; someone else\'s is refused', async () => {

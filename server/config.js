@@ -25,6 +25,9 @@ const config = {
   // Telegram
   botToken: process.env.BOT_TOKEN || '',
   botUsername: (process.env.BOT_USERNAME || '').replace(/^@/, ''),
+  // Filled in from Telegram when the bot connects: true once a Main Mini App is set up in @BotFather.
+  // Invite links then open the game directly (t.me/bot?startapp=CODE) instead of the bot chat.
+  mainWebApp: false,
   // Public https URL of this server (mini app + webhook). Empty = long polling, no web app button.
   // Render sets RENDER_EXTERNAL_URL automatically.
   publicUrl: (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''),

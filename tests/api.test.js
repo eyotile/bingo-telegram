@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { io: connect } = require('socket.io-client');
 const { createApp } = require('../server/app');
 const { signInitData } = require('../server/telegramAuth');
+const { config } = require('../server/config');
 
 let ctx;
 let base;
@@ -60,6 +61,30 @@ test('Telegram login creates the player once and links the inviter', async () =>
 
   const me = await api('GET', '/api/me', { token: inviter.body.token });
   assert.equal(me.body.referrals.invited, 1);
+});
+
+test('mini app onboarding: language first, welcome bonus shown, invite links open the mini app', async () => {
+  const cfg = await api('GET', '/api/config');
+  assert.equal(cfg.body.welcomeBonusCents, 1000);
+
+  const login = await api('POST', '/api/auth/telegram', { body: { initData: initDataFor({ id: 510, first_name: 'New' }) } });
+  assert.equal(login.body.user.languageChosen, false);
+  const changed = await api('PATCH', '/api/me', { token: login.body.token, body: { language: 'om' } });
+  assert.equal(changed.body.user.language, 'om');
+  assert.equal(changed.body.user.languageChosen, true);
+
+  const saved = { botUsername: config.botUsername, mainWebApp: config.mainWebApp };
+  try {
+    config.botUsername = 'test_bingo_bot';
+    config.mainWebApp = false;
+    let me = await api('GET', '/api/me', { token: login.body.token });
+    assert.equal(me.body.inviteLink, `https://t.me/test_bingo_bot?start=${login.body.user.refCode}`);
+    config.mainWebApp = true;
+    me = await api('GET', '/api/me', { token: login.body.token });
+    assert.equal(me.body.inviteLink, `https://t.me/test_bingo_bot?startapp=${login.body.user.refCode}`);
+  } finally {
+    Object.assign(config, saved);
+  }
 });
 
 test('forged or missing login data is refused', async () => {

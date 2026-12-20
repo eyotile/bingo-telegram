@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, api, publicApi, setToken } from './api';
-import { AppProvider, ToastProvider, useApp } from './store';
+import { AppProvider, ToastProvider, useApp, useToast } from './store';
+import { birr } from './format';
 import { inTelegram, requestContact, tg } from './telegram';
 import { errorText, translator } from './i18n';
 import BottomNav from './components/BottomNav';
@@ -30,11 +31,12 @@ function guessLanguage() {
 
 /** Signs the player in, then makes sure they have shared a phone number. */
 function PlayerGate() {
-  const [phase, setPhase] = useState('loading'); // loading | ready | phone | banned | outside | error
+  const [phase, setPhase] = useState('loading'); // loading | language | phone | ready | banned | outside | error
   const [me, setMe] = useState(null);
   const [config, setConfig] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [bonusJustPaid, setBonusJustPaid] = useState(0);
   const t = translator((me && me.user.language) || guessLanguage());
 
   useEffect(() => {
@@ -62,7 +64,7 @@ function PlayerGate() {
         const data = await api.get('/api/me');
         if (cancelled) return;
         setMe(data);
-        setPhase(data.user.phone ? 'ready' : 'phone');
+        setPhase(!data.user.languageChosen ? 'language' : data.user.phone ? 'ready' : 'phone');
       } catch (e) {
         if (cancelled) return;
         if (e instanceof ApiError && e.code === 'BANNED') setPhase('banned');
@@ -79,16 +81,27 @@ function PlayerGate() {
     const id = setInterval(async () => {
       try {
         const data = await api.get('/api/me');
-        if (data.user.phone) { setMe(data); setPhase('ready'); }
+        if (data.user.phone) {
+          const bonus = (config && config.welcomeBonusCents) || 0;
+          if (bonus > 0 && data.user.bonusCents >= bonus) setBonusJustPaid(bonus);
+          setMe(data);
+          setPhase('ready');
+        }
       } catch { /* keep polling */ }
     }, 2000);
     return () => clearInterval(id);
-  }, [phase]);
+  }, [phase, config]);
+
+  const chooseLanguage = async language => {
+    const { user } = await api.patch('/api/me', { language });
+    setMe(current => ({ ...current, user }));
+    setPhase(user.phone ? 'ready' : 'phone');
+  };
 
   if (phase === 'ready') {
     return (
       <AppProvider initialMe={me} config={config}>
-        <PlayerApp />
+        <PlayerApp bonusJustPaid={bonusJustPaid} />
       </AppProvider>
     );
   }
@@ -105,16 +118,47 @@ function PlayerGate() {
           <button className="btn btn-primary" onClick={() => setAttempt(a => a + 1)}>{t('common.retry')}</button>
         </>
       )}
-      {phase === 'phone' && <PhoneRequest t={t} />}
+      {phase === 'language' && <LanguagePick onPick={chooseLanguage} />}
+      {phase === 'phone' && <PhoneRequest t={t} bonusCents={(config && config.welcomeBonusCents) || 0} />}
     </div>
   );
 }
 
-function PhoneRequest({ t }) {
+const LANGUAGES = [
+  { code: 'am', label: 'አማርኛ' },
+  { code: 'en', label: 'English' },
+  { code: 'om', label: 'Afaan Oromoo' }
+];
+
+/** First screen for a new player: the question is in all three languages, since we don't know theirs yet. */
+function LanguagePick({ onPick }) {
+  const [busy, setBusy] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const pick = async code => {
+    setBusy(code);
+    setFailed(false);
+    try { await onPick(code); } catch { setFailed(true); setBusy(null); }
+  };
+  return (
+    <div className="card phone-card language-card">
+      <h2>🌐 ቋንቋ ይምረጡ</h2>
+      <p className="muted">Choose your language · Afaan filadhaa</p>
+      {LANGUAGES.map(l => (
+        <button key={l.code} className="btn btn-primary btn-block" disabled={Boolean(busy)} onClick={() => pick(l.code)}>
+          {busy === l.code ? '…' : l.label}
+        </button>
+      ))}
+      {failed && <p className="error-text small">{translator('am')('gate.error')} · {translator('en')('gate.error')}</p>}
+    </div>
+  );
+}
+
+function PhoneRequest({ t, bonusCents }) {
   const [asked, setAsked] = useState(false);
   return (
     <div className="card phone-card">
       <h2>{t('gate.phoneTitle')}</h2>
+      {bonusCents > 0 && <p className="welcome-bonus">{t('gate.phoneBonus', { amount: birr(bonusCents) })}</p>}
       <p className="muted">{t('gate.phoneBody')}</p>
       <button className="btn btn-primary btn-block" onClick={async () => { setAsked(true); await requestContact(); }}>
         {t('gate.phoneButton')}
@@ -137,9 +181,13 @@ function useTelegramBackButton() {
   }, [location.pathname, navigate]);
 }
 
-function PlayerApp() {
+function PlayerApp({ bonusJustPaid = 0 }) {
   useTelegramBackButton();
-  const { me } = useApp();
+  const { me, t } = useApp();
+  const toast = useToast();
+  useEffect(() => {
+    if (bonusJustPaid > 0) toast(t('gate.bonusAdded', { amount: birr(bonusJustPaid) }), 'success');
+  }, [bonusJustPaid]);
   const location = useLocation();
   const inRoom = location.pathname.startsWith('/room/');
   if (me.user.banned) return <div className="gate"><p className="error-text">{translator(me.user.language)('gate.banned')}</p></div>;

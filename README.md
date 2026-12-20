@@ -99,6 +99,17 @@ The free database is deleted after its trial period. Before taking real money, s
 Deploys are safe: only the process holding a database lock runs the rooms. A new instance waits until the old
 one has refunded its open rounds and stopped, then takes over (a few seconds without games during a deploy).
 
+### Open the game directly (Main Mini App)
+In @BotFather: **/mybots → your bot → Bot Settings → Configure Mini App → Enable Mini App**, and give it the
+service URL (`https://<your-service>/`). Telegram then shows an **Open** button on the bot's profile and in the
+chat list, and links like `t.me/<bot>?startapp` open the game without the chat. Restart the service afterwards:
+it reads this from Telegram when it connects, then sends invite links as `t.me/<bot>?startapp=<code>` so invited
+friends land straight in the game. Without it, invite links keep using `?start=<code>`.
+
+New players choose their language first (in the bot on `/start`, or on the first screen of the mini app), then
+share their phone number. Sharing a phone pays the **welcome bonus** (default 10 Birr, admin **Settings**) to the
+bonus wallet once per account and once per phone number. Bonus money can be played but not withdrawn.
+
 ### 3. Configure deposits
 1. Open `https://<your-service>/#/admin`, sign in with `ADMIN_PASSWORD` → **Settings**:
    set the deposit account (Telebirr name and number), minimums and bonuses.

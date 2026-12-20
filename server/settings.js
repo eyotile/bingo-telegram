@@ -18,8 +18,8 @@ const DEFAULTS = Object.freeze({
   withdrawMethods: ['telebirr', 'cbe', 'abyssinia', 'awash'],
   // Paid to the inviter's bonus wallet when an invited friend's first deposit is approved.
   referralBonusCents: 1000,
-  // Paid to a new player's bonus wallet on sign-up.
-  welcomeBonusCents: 0,
+  // Paid once to a new player's bonus wallet when they share their phone number (once per number).
+  welcomeBonusCents: 1000,
   // SMS senders accepted by the SMS webhook (Telebirr sends from 127).
   smsSenders: ['127', 'telebirr'],
   // Regexes (case-insensitive) used to read incoming Telebirr SMS. Change them if Telebirr's wording changes.

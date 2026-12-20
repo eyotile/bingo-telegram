@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const wallet = require('../wallet');
 const { getSettings } = require('../settings');
+const { config } = require('../config');
 
 const LANGUAGES = ['am', 'en', 'om'];
 const VOICES = ['A', 'AF', 'O', 'T', 'TG'];
@@ -38,7 +39,6 @@ async function upsertTelegramUser(tgUser, startParam = null) {
     return { user: rows[0], created: false };
   }
 
-  const settings = await getSettings();
   return db.tx(async client => {
     let referredBy = null;
     const code = String(startParam || '').trim().toUpperCase();
@@ -59,14 +59,14 @@ async function upsertTelegramUser(tgUser, startParam = null) {
       user = rows[0] || null;
     }
     if (!user) throw new Error('Could not allocate an invite code.');
-    if (settings.welcomeBonusCents > 0) {
-      await wallet.move(client, {
-        userId: user.id, wallet: 'bonus', amountCents: settings.welcomeBonusCents, kind: 'welcome_bonus'
-      });
-      user.bonus_cents = settings.welcomeBonusCents;
-    }
     return { user, created: true };
   });
+}
+
+/** A player's invite link. Opens the mini app directly when the bot has a Main Mini App. */
+function inviteUrl(refCode) {
+  if (!config.botUsername) return null;
+  return `https://t.me/${config.botUsername}?${config.mainWebApp ? 'startapp' : 'start'}=${refCode}`;
 }
 
 async function getById(id) {
@@ -92,18 +92,47 @@ function normalizePhone(phone) {
   return null;
 }
 
+/**
+ * Saves the phone number the player shared from Telegram. The first time a valid number is saved, the
+ * welcome bonus is paid to the bonus wallet, once per account and once per phone number.
+ * Returns the user with `welcomeBonusCents` set to what was paid now (0 if nothing).
+ */
 async function setPhone(telegramId, phone) {
-  const { rows } = await db.query(
-    'UPDATE users SET phone = $2 WHERE telegram_id = $1 RETURNING *', [telegramId, normalizePhone(phone)]
+  const normalized = normalizePhone(phone);
+  return db.tx(async client => {
+    const { rows } = await client.query(
+      'UPDATE users SET phone = $2 WHERE telegram_id = $1 RETURNING *', [telegramId, normalized]
+    );
+    const user = rows[0];
+    if (!user) return null;
+    user.welcomeBonusCents = normalized ? await payWelcomeBonus(client, user) : 0;
+    return user;
+  });
+}
+
+async function payWelcomeBonus(client, user) {
+  const { welcomeBonusCents } = await getSettings();
+  if (!(welcomeBonusCents > 0) || user.banned) return 0;
+  // One at a time per phone number, so two accounts sharing a number at the same moment can't both get it.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('welcome:' || $1))", [user.phone]);
+  const { rows } = await client.query(
+    `SELECT 1 FROM ledger l JOIN users u ON u.id = l.user_id
+      WHERE l.kind = 'welcome_bonus' AND (l.user_id = $1 OR u.phone = $2) LIMIT 1`,
+    [user.id, user.phone]
   );
-  return rows[0] || null;
+  if (rows.length) return 0;
+  user.bonus_cents = await wallet.move(client, {
+    userId: user.id, wallet: 'bonus', amountCents: welcomeBonusCents, kind: 'welcome_bonus'
+  });
+  return welcomeBonusCents;
 }
 
 async function updatePreferences(userId, { language, voice }) {
   if (language !== undefined && !LANGUAGES.includes(language)) throw new Error('Unknown language.');
   if (voice !== undefined && !VOICES.includes(voice)) throw new Error('Unknown voice.');
   const { rows } = await db.query(
-    `UPDATE users SET language = COALESCE($2, language), voice = COALESCE($3, voice)
+    `UPDATE users SET language = COALESCE($2, language), voice = COALESCE($3, voice),
+            language_chosen = language_chosen OR $2 IS NOT NULL
       WHERE id = $1 RETURNING *`,
     [userId, language ?? null, voice ?? null]
   );
@@ -147,6 +176,7 @@ function publicUser(user) {
     username: user.username,
     phone: user.phone,
     language: user.language,
+    languageChosen: user.language_chosen !== false,
     voice: user.voice,
     refCode: user.ref_code,
     isAgent: user.is_agent,
@@ -160,5 +190,5 @@ function publicUser(user) {
 
 module.exports = {
   LANGUAGES, VOICES, upsertTelegramUser, getById, getByTelegramId, setPhone, normalizePhone,
-  updatePreferences, stats, referralSummary, publicUser, pickLanguage
+  updatePreferences, stats, referralSummary, publicUser, pickLanguage, inviteUrl
 };

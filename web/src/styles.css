@@ -237,6 +237,8 @@ label.inline select, label.inline input:not([type="checkbox"]) { width: auto; }
 .gate .logo { filter: drop-shadow(0 16px 30px rgba(255, 60, 20, .4)); }
 .gate-title { font-family: var(--display); font-size: 26px; margin: 0; }
 .phone-card { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.phone-card h2 { margin: 0; }
+.welcome-bonus { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 196, 0, .12); color: #ffd25a; font-weight: 600; }
 
 /* ---------- welcome (first open) ---------- */
 .welcome {

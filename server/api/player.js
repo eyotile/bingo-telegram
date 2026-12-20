@@ -75,6 +75,7 @@ function playerRouter({ manager }) {
       supportUsername: config.supportUsername,
       channelUsername: config.channelUsername,
       depositAccounts: s.depositAccounts,
+      welcomeBonusCents: s.welcomeBonusCents,
       minDepositCents: s.minDepositCents,
       minWithdrawCents: s.minWithdrawCents,
       maxWithdrawCents: s.maxWithdrawCents,
@@ -131,7 +132,7 @@ function playerRouter({ manager }) {
 
   router.get('/me', wrap(async (req, res) => {
     const [stats, referrals] = await Promise.all([users.stats(req.user.id), users.referralSummary(req.user.id)]);
-    const inviteLink = config.botUsername ? `https://t.me/${config.botUsername}?start=${req.user.ref_code}` : null;
+    const inviteLink = users.inviteUrl(req.user.ref_code);
     res.json({ user: users.publicUser(req.user), stats, referrals, inviteLink });
   }));
 

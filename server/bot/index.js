@@ -41,7 +41,9 @@ function createBot() {
     const t = texts(user.language, config.brandName);
     if (user.banned) return ctx.reply(t.banned);
     if (!user.phone) {
-      return ctx.reply(t.sharePhone, {
+      const { welcomeBonusCents } = await getSettings();
+      const text = welcomeBonusCents > 0 ? `${t.sharePhone}\n\n${t.sharePhoneBonus(birr(welcomeBonusCents))}` : t.sharePhone;
+      return ctx.reply(text, {
         reply_markup: new Keyboard().requestContact(t.sharePhoneButton).resized().oneTime()
       });
     }
@@ -51,6 +53,8 @@ function createBot() {
   bot.command('start', async ctx => {
     if (ctx.chat.type !== 'private') return;
     const user = await userFor(ctx, ctx.match || null);
+    // A new player picks their language first; the welcome and the menu follow in that language.
+    if (!user.language_chosen) return sendLanguage(ctx);
     const t = texts(user.language, config.brandName);
     await ctx.reply(t.welcome(ctx.from.first_name || ''));
     await showMenu(ctx, user);
@@ -64,6 +68,7 @@ function createBot() {
     const updated = await users.setPhone(ctx.from.id, contact.phone_number);
     if (!updated || !updated.phone) return ctx.reply(t.phoneInvalid);
     await ctx.reply(t.phoneSaved, { reply_markup: { remove_keyboard: true } });
+    if (updated.welcomeBonusCents > 0) await ctx.reply(t.welcomeBonusAdded(birr(updated.welcomeBonusCents)));
     await showMenu(ctx, updated);
   });
 
@@ -88,13 +93,15 @@ function createBot() {
     const user = await userFor(ctx);
     const t = texts(user.language, config.brandName);
     const settings = await getSettings();
-    const me = config.botUsername || ctx.me.username;
-    return ctx.reply(t.inviteText(`https://t.me/${me}?start=${user.ref_code}`, birr(settings.referralBonusCents)));
+    const link = users.inviteUrl(user.ref_code) || `https://t.me/${ctx.me.username}?start=${user.ref_code}`;
+    return ctx.reply(t.inviteText(link, birr(settings.referralBonusCents)));
   }
   async function sendLanguage(ctx) {
     const user = await userFor(ctx);
+    // New players see the question in all three languages, since we don't know theirs yet.
     const t = texts(user.language, config.brandName);
-    return ctx.reply(t.chooseLanguage, {
+    const question = user.language_chosen ? t.chooseLanguage : '🌐 ቋንቋ ይምረጡ · Choose your language · Afaan filadhaa';
+    return ctx.reply(question, {
       reply_markup: new InlineKeyboard().text('አማርኛ', 'lang:am').text('English', 'lang:en').text('Afaan Oromoo', 'lang:om')
     });
   }
@@ -114,7 +121,7 @@ function createBot() {
     const updated = await users.updatePreferences(user.id, { language: ctx.match[1] });
     await ctx.answerCallbackQuery();
     const t = texts(updated.language, config.brandName);
-    await ctx.reply(t.languageSaved);
+    await ctx.reply(user.language_chosen ? t.languageSaved : t.welcome(ctx.from.first_name || ''));
     return showMenu(ctx, updated);
   });
 
@@ -206,6 +213,7 @@ function createBot() {
   async function connectOnce(production, path) {
     await bot.init();
     if (!config.botUsername) config.botUsername = bot.botInfo.username;
+    config.mainWebApp = Boolean(bot.botInfo.has_main_web_app);
     const commands = [
       { command: 'play', description: 'Play Bingo' },
       { command: 'balance', description: 'Balance' },
