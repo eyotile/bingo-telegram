@@ -213,8 +213,10 @@ function createBot() {
   async function connectOnce(production, path) {
     await bot.init();
     if (!config.botUsername) config.botUsername = bot.botInfo.username;
-    config.mainWebApp = Boolean(bot.botInfo.has_main_web_app);
-    console.log(`[bot] @${bot.botInfo.username}: Main Mini App ${config.mainWebApp ? 'on, invite links open the game' : 'off, invite links open the chat'}`);
+    const reported = Boolean(bot.botInfo.has_main_web_app);
+    config.mainWebApp = reported || config.mainWebAppForced;
+    console.log(`[bot] @${bot.botInfo.username}: Telegram reports Main Mini App ${reported ? 'on' : 'off'}`
+      + `${config.mainWebAppForced ? ' (MAIN_MINI_APP=true)' : ''}; invite links open the ${config.mainWebApp ? 'game' : 'chat'}`);
     const commands = [
       { command: 'play', description: 'Play Bingo' },
       { command: 'balance', description: 'Balance' },
