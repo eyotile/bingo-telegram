@@ -330,55 +330,63 @@ function GameView({ state, mine, t, onClaim, marks, onTick, tickMode, onTickMode
   const last = round.called[round.called.length - 1];
   const cards = mine ? mine.cards : [];
   const windowOpen = round.claimWindowEndsAt && round.claimWindowEndsAt > now;
+  const renderCard = c => (
+    <div key={c.cardId} className="my-card">
+      <BingoCard
+        card={c.card}
+        called={called}
+        marks={new Set(marks[c.cardId] || [])}
+        onTick={c.disqualified || !onTick ? null : n => onTick(c.cardId, n)}
+        size="sm"
+        dimmed={c.disqualified}
+        title={t('room.cartela', { id: c.cardId })}
+        badge={c.disqualified ? <span className="badge badge-red">{t('room.disqualified')}</span> : null}
+      />
+    </div>
+  );
 
   return (
     <div className="game">
       <div className="game-top">
         <CallWheel called={round.called} />
-        <div className="stats-grid two">
-          <StatBox label={t('room.prize')} value={birr(round.prizeCents)} accent />
-          <StatBox label={t('room.call')} value={`${round.called.length}/75`} />
-          <StatBox label={t('room.players')} value={round.playerCount} />
-          <StatBox label={t('room.cartelas')} value={round.cardCount} />
+        <div className="game-side">
+          <div className="stats-grid two">
+            <StatBox label={t('room.prize')} value={birr(round.prizeCents)} accent />
+            <StatBox label={t('room.call')} value={`${round.called.length}/75`} />
+            <StatBox label={t('room.players')} value={round.playerCount} />
+            <StatBox label={t('room.cartelas')} value={round.cardCount} />
+          </div>
+          {cards.length > 0 && <TickSwitch mode={tickMode} onChange={onTickMode} t={t} />}
         </div>
       </div>
       {!last && <p className="muted small center">{t('room.waitingFirst')}</p>}
 
       {windowOpen && <div className="claim-banner">🎉 {t('room.claimWindow')}</div>}
 
-      <div className="game-body">
-        <div className="board" aria-label={t('room.calledNumbers')}>
-          {LETTERS.map((letter, col) => (
-            <div key={letter} className="board-col">
-              <div className={`board-head head-${col}`}>{letter}</div>
-              {Array.from({ length: 15 }, (_, i) => col * 15 + i + 1).map(n => (
-                <div key={n} className={`board-cell ${called.has(n) ? 'on' : ''} ${n === last ? 'last' : ''}`}>{n}</div>
-              ))}
-            </div>
-          ))}
+      {/* Up to three cartelas sit beside the called-numbers board; a fourth goes under the board, where there
+          is room, so all four show without scrolling sideways. From three cartelas on they are drawn smaller. */}
+      <div className={`game-body ${cards.length >= 3 ? 'compact' : ''}`}>
+        <div className="game-left">
+          <div className="board" aria-label={t('room.calledNumbers')}>
+            {LETTERS.map((letter, col) => (
+              <div key={letter} className="board-col">
+                <div className={`board-head head-${col}`}>{letter}</div>
+                {Array.from({ length: 15 }, (_, i) => col * 15 + i + 1).map(n => (
+                  <div key={n} className={`board-cell ${called.has(n) ? 'on' : ''} ${n === last ? 'last' : ''}`}>{n}</div>
+                ))}
+              </div>
+            ))}
+          </div>
+          {cards.slice(3).map(renderCard)}
         </div>
 
         <div className="my-cards">
           {!cards.length && <div className="watching card">👀 {t('room.watching')}</div>}
-          {cards.length > 0 && <TickSwitch mode={tickMode} onChange={onTickMode} t={t} />}
-          {cards.map(c => (
-            <div key={c.cardId} className="my-card">
-              <BingoCard
-                card={c.card}
-                called={called}
-                marks={new Set(marks[c.cardId] || [])}
-                onTick={c.disqualified || !onTick ? null : n => onTick(c.cardId, n)}
-                size="sm"
-                dimmed={c.disqualified}
-                title={t('room.cartela', { id: c.cardId })}
-                badge={c.disqualified ? <span className="badge badge-red">{t('room.disqualified')}</span> : null}
-              />
-            </div>
-          ))}
-          {/* In Auto, the bar at the bottom already says BINGO is called for the player. */}
-          {cards.length > 0 && tickMode !== 'auto' && <p className="muted tiny center">✋ {t('room.tickRules')}</p>}
+          {cards.slice(0, 3).map(renderCard)}
         </div>
       </div>
+      {/* In Auto, the bar at the bottom already says BINGO is called for the player. */}
+      {cards.length > 0 && tickMode !== 'auto' && <p className="muted tiny center">✋ {t('room.tickRules')}</p>}
 
       {/* Pinned to the bottom of the screen, so BINGO is in reach the moment a number completes a line, even on
           small phones where the cartelas sit below the called-numbers board. One button checks every cartela. */}

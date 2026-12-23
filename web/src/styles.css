@@ -544,15 +544,38 @@ label.inline select, label.inline input:not([type="checkbox"]) { width: auto; }
 .seed-line code { font-size: 11px; }
 
 .game { display: flex; flex-direction: column; gap: 14px; }
-.game-top { display: flex; gap: 12px; align-items: center; }
-.game-top .stats-grid { flex: 1; min-width: 0; }
-.game-top .stat { padding: 10px 4px; }
-.game-top .stat-value { font-size: 14.5px; }
+.game-top { display: flex; gap: 10px; align-items: center; }
+.game-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.game-top .stats-grid { gap: 6px; }
+.game-top .stat { padding: 5px 4px; border-radius: 12px; gap: 0; }
+.game-top .stat-label { font-size: 10.5px; }
+.game-top .stat-value { font-size: 13.5px; }
+.game-top .tick-switch { padding: 3px; gap: 2px; }
+.game-top .tick-switch button { min-height: 32px; padding: 0 6px; font-size: 12.5px; }
+/* A smaller call wheel in the game, to leave the screen to the cartelas. */
+.game-top .wheel { --wheel: 136px; --wheel-r: 53px; }
+.game-top .wheel-chip { width: 22px; height: 28px; margin: -14px 0 0 -11px; font-size: 9px; padding-top: 4px; border-radius: 9px 9px 11px 11px; }
+.game-top .wheel-hub { width: 80px; height: 80px; box-shadow: 0 0 0 3px #0b0b0d, 0 6px 16px rgba(0, 0, 0, .6); }
+.game-top .wheel-hub .ball-lg { width: 66px; height: 66px; font-size: 62px; }
 .claim-banner {
   text-align: center; font-weight: 800; padding: 12px; border-radius: 16px;
   background: var(--grad-gold); color: #3a1d00; animation: pulse 1s ease infinite;
 }
 .game-body { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 10px; align-items: start; }
+.game-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* Three or four cartelas: equal columns and shorter cells, so three fit beside the board. */
+.game-body.compact { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.game-body.compact .my-cards { gap: 8px; }
+.game-body.compact .bingo-card { padding: 6px; border-radius: 14px; }
+.game-body.compact .bingo-card-title { font-size: 11px; margin: 0 2px 3px; line-height: 1.2; }
+.game-body.compact .bingo-grid { gap: 2px; }
+.game-body.compact .bingo-head { font-size: 9.5px; padding: 1px 0; border-radius: 6px; }
+.game-body.compact .bingo-cell { aspect-ratio: auto; height: 22px; font-size: 12px; border-radius: 6px; }
+.game-body.compact .board { padding: 6px; gap: 2px; }
+.game-body.compact .board-col { gap: 2px; }
+.game-body.compact .board-cell { padding: 1px 0; }
+.game .claim-dock { padding: 6px; }
+.game .claim-dock .bingo-btn, .game .claim-dock .auto-bingo { min-height: 46px; }
 .board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; background: var(--glass); border: 1px solid var(--line); border-radius: 18px; padding: 7px; }
 .board-col { display: flex; flex-direction: column; gap: 3px; }
 .board-head { text-align: center; font-family: var(--display); font-weight: 800; border-radius: 7px; font-size: 11px; padding: 2px 0; }
@@ -685,7 +708,6 @@ details summary { cursor: pointer; }
   .wheel-chip { width: 26px; height: 32px; margin: -16px 0 0 -13px; font-size: 10px; padding-top: 5px; }
   .wheel-hub { width: 90px; height: 90px; }
   .wheel-hub .ball-lg { width: 76px; height: 76px; font-size: 72px; }
-  .game-body { grid-template-columns: 1fr; }
   .brand-text small { letter-spacing: .3em; }
   .brand-name { font-size: 16px; }
   .avatar-md { display: none; }
@@ -794,7 +816,8 @@ details summary { cursor: pointer; }
 .bingo-btn:disabled { opacity: .4; box-shadow: none; animation: none; }
 @keyframes dock-pulse { from { transform: scale(1); } to { transform: scale(1.03); } }
 @media (prefers-reduced-motion: reduce) { .claim-dock.hot .bingo-btn { animation: none; } }
-@media (max-width: 380px) {
+@media (max-width: 339px) {
+  .game-body, .game-body.compact { grid-template-columns: 1fr; }
   .game-body .my-cards { order: -1; }
 }
 
