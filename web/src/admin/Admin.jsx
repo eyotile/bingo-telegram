@@ -13,6 +13,7 @@ import LivePanel from './Live';
 import AgentsPanel from './Agents';
 import StaffPanel from './Staff';
 import AuditPanel from './Audit';
+import AdsPanel from './Ads';
 import Logo from '../components/Logo';
 import { AdminContext, Loading, useCardTables } from './common';
 import Icon from './icons';
@@ -31,7 +32,8 @@ export const SECTIONS = [
   ['staff', 'Staff', 'Staff', 'staff', 'staff', StaffPanel],
   ['log', 'Action log', 'Action log', 'log', 'audit', AuditPanel],
   ['settings', 'Settings', 'Settings', 'settings', 'settings', SettingsPanel],
-  ['broadcast', 'Broadcast', 'Broadcast', 'broadcast', 'broadcast', BroadcastPanel]
+  ['broadcast', 'Broadcast', 'Broadcast', 'broadcast', 'broadcast', BroadcastPanel],
+  ['ads', 'Ads', 'Ads', 'ads', 'ads', AdsPanel]
 ];
 // The bottom bar: Home, Payments (deposits + withdrawals), Players, Live; everything else is under More.
 const BOTTOM = ['dashboard', 'payments', 'users', 'live'];

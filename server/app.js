@@ -31,7 +31,7 @@ function createApp(options = {}) {
         'script-src': ["'self'", 'https://telegram.org'],
         'frame-ancestors': ["'self'", 'https://web.telegram.org', 'https://*.telegram.org', 'https://t.me'],
         // Telegram profile photos (t.me/i/userpic/...) redirect to Telegram's CDN hosts.
-        'img-src': ["'self'", 'data:', 'https://t.me', 'https://*.telegram.org', 'https://*.telesco.pe', 'https://*.cdn-telegram.org'],
+        'img-src': ["'self'", 'data:', 'blob:', 'https://t.me', 'https://*.telegram.org', 'https://*.telesco.pe', 'https://*.cdn-telegram.org'],
         // Only our own server. Older WebViews don't treat 'self' as covering wss://, so name the host too.
         'connect-src': ["'self'", ...socketOrigins()],
         'media-src': ["'self'", 'blob:']

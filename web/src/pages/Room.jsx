@@ -11,6 +11,7 @@ import { haptic } from '../telegram';
 import { playEffect, playNumber, preloadVoice, setSoundEnabled, soundEnabled } from '../audio';
 import BingoCard from '../components/BingoCard';
 import CallWheel from '../components/CallWheel';
+import AdSlot from '../components/AdBanner';
 import WalletPill from '../components/WalletPill';
 import { IconBack, IconLock, IconSound } from '../components/Icons';
 
@@ -234,7 +235,12 @@ export default function Room() {
   else if (cancelled) body = <CancelledView reason={cancelled.reason} t={t} />;
   else if (round.status === 'selecting') body = <PickView state={state} mine={mine} t={t} onToggle={toggleCard} tickMode={tickMode} onTickMode={chooseTickMode} />;
   else if (round.status === 'playing') body = <GameView state={state} mine={mine} t={t} onClaim={claim} marks={marks} onTick={tickMode === 'auto' ? null : tick} tickMode={tickMode} onTickMode={chooseTickMode} />;
-  else body = <div className="center-msg"><div className="spinner" /><p className="muted">{t('room.waitingNext')}</p></div>;
+  else body = (
+    <div className="waiting-next">
+      <AdSlot roomId={state.roomId} t={t} />
+      <div className="center-msg"><div className="spinner" /><p className="muted">{t('room.waitingNext')}</p></div>
+    </div>
+  );
 
   return (
     <div className="room">
@@ -283,6 +289,7 @@ function PickView({ state, mine, t, onToggle, tickMode, onTickMode }) {
           <StatBox label={t('room.cartelas')} value={round.cardCount} />
         </div>
       </div>
+      <AdSlot roomId={state.roomId} t={t} />
       <div className="pick-info">
         <strong>{t('room.pickTitle', { max: state.maxCardsPerUser })}</strong>
         <span className="muted small">

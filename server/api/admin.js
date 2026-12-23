@@ -17,6 +17,7 @@ const { validateCommissionSettings } = require('../game/commission');
 const { toCents, wrap } = require('./player');
 const staff = require('../services/staff');
 const reports = require('../services/reports');
+const ads = require('../services/ads');
 const notify = require('../notify');
 
 const ADMIN_TTL = 12 * 60 * 60;
@@ -328,6 +329,38 @@ function adminRouter({ manager, broadcast }) {
       res.json({ room, note: 'Changes apply from the next round.' });
     } catch (error) { fail(res, error); }
   }));
+  // ----- ads (shown to players while they pick cartelas and wait for a round) -----
+  router.get('/ads', need('ads'), wrap(async (req, res) => res.json({ ads: await ads.list() })));
+  router.post('/ads', need('ads'), wrap(async (req, res) => {
+    try {
+      const ad = await ads.save(null, req.body);
+      await audit(req.admin, 'ad.create', { id: ad.id, title: ad.title });
+      res.json({ ad });
+    } catch (error) { fail(res, error); }
+  }));
+  router.patch('/ads/:id', need('ads'), wrap(async (req, res) => {
+    try {
+      const ad = await ads.save(Number(req.params.id), req.body);
+      if (!ad) return res.status(404).json({ error: 'Not found' });
+      await audit(req.admin, 'ad.update', { id: ad.id, title: ad.title, active: ad.active });
+      res.json({ ad });
+    } catch (error) { fail(res, error); }
+  }));
+  // The picture comes as the raw request body (Content-Type: image/...), not JSON.
+  router.put('/ads/:id/image', need('ads'), express.raw({ type: 'image/*', limit: ads.MAX_IMAGE_BYTES + 1024 }), wrap(async (req, res) => {
+    try {
+      const ad = await ads.setImage(Number(req.params.id), req.body);
+      if (!ad) return res.status(404).json({ error: 'Not found' });
+      await audit(req.admin, 'ad.image', { id: ad.id, bytes: req.body.length });
+      res.json({ ad });
+    } catch (error) { fail(res, error); }
+  }));
+  router.delete('/ads/:id', need('ads'), wrap(async (req, res) => {
+    if (!(await ads.remove(Number(req.params.id)))) return res.status(404).json({ error: 'Not found' });
+    await audit(req.admin, 'ad.delete', { id: Number(req.params.id) });
+    res.json({ ok: true });
+  }));
+
   router.get('/rounds', need('rounds'), wrap(async (req, res) => {
     const params = [];
     let where = '';

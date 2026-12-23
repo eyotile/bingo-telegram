@@ -10,11 +10,11 @@ const { config } = require('../config');
  */
 const PERMISSIONS = [
   'dashboard', 'payments', 'payments.manual', 'users.view', 'users.flags', 'users.adjust',
-  'rooms', 'rounds', 'live', 'broadcast', 'settings', 'reports', 'agents', 'staff', 'audit'
+  'rooms', 'rounds', 'live', 'broadcast', 'ads', 'settings', 'reports', 'agents', 'staff', 'audit'
 ];
 const ROLES = {
   owner: PERMISSIONS,
-  manager: ['dashboard', 'payments', 'payments.manual', 'users.view', 'users.flags', 'rooms', 'rounds', 'live', 'broadcast'],
+  manager: ['dashboard', 'payments', 'payments.manual', 'users.view', 'users.flags', 'rooms', 'rounds', 'live', 'broadcast', 'ads'],
   cashier: ['dashboard', 'payments', 'users.view']
 };
 const STAFF_ROLES = ['manager', 'cashier'];

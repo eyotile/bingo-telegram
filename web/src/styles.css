@@ -1093,3 +1093,50 @@ details summary { cursor: pointer; }
 .copy-row { display: flex; gap: 8px; align-items: center; }
 .copy-row code { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; background: var(--bg-2); }
 .break { word-break: break-all; }
+
+/* ---------- ads (picking and waiting screens) ---------- */
+.waiting-next { display: flex; flex-direction: column; gap: 14px; }
+.ad-card {
+  position: relative; overflow: hidden; border-radius: 16px; border: 1px solid var(--line);
+  background: var(--glass); display: flex; flex-direction: column;
+}
+.ad-card.clickable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ad-card.clickable:active { transform: scale(.99); }
+/* Pictures are shown whole in a fixed 3:1 box, so the screen doesn't jump when ads take turns. */
+.ad-img { aspect-ratio: 3 / 1; background: #0b0b0d; display: flex; align-items: center; justify-content: center; }
+.ad-img img { width: 100%; height: 100%; object-fit: contain; display: block; user-select: none; }
+.ad-text { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.ad-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ad-words strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ad-words span { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ad-open { flex: none; pointer-events: none; }
+.ad-card.fixed .ad-text { height: 58px; }
+.ad-poster {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 10px 18px; text-align: center;
+  background: linear-gradient(135deg, rgba(255, 90, 40, .35), rgba(255, 201, 60, .2));
+}
+.ad-poster strong { font-family: var(--display); font-size: 22px; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ad-tag.inline { position: static; flex: none; align-self: flex-start; margin-top: 2px; }
+.ad-tag {
+  position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 6px;
+  background: rgba(0, 0, 0, .55); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .02em;
+}
+.ad-progress {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--grad-gold);
+  transform-origin: left; animation: ad-progress linear forwards;
+}
+@keyframes ad-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .ad-progress { animation: none; display: none; } }
+
+/* admin: ads */
+.room-line.ad-line { grid-template-columns: 72px minmax(0, 1fr) auto auto; align-items: center; }
+.ad-line-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ad-line-main .room-line-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-thumb {
+  width: 72px; aspect-ratio: 3 / 1; border-radius: 8px; overflow: hidden; background: #0b0b0d; border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted);
+}
+.ad-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.ad-preview { display: flex; flex-direction: column; gap: 6px; }
+.ad-empty { padding: 22px 12px; text-align: center; }
+.file-pick input[type=file] { padding: 8px; }

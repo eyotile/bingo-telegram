@@ -27,6 +27,13 @@ export function openTelegramLink(url) {
   else window.open(url, '_blank', 'noopener');
 }
 
+/** Opens a link: Telegram links inside Telegram, other https links in Telegram's in-app browser. */
+export function openLink(url) {
+  if (url.startsWith('https://t.me/')) return openTelegramLink(url);
+  if (inTelegram && tg.openLink) tg.openLink(url);
+  else window.open(url, '_blank', 'noopener');
+}
+
 export function requestContact() {
   return new Promise(resolve => {
     if (!tg || !tg.requestContact) return resolve(false);

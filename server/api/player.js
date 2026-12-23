@@ -14,6 +14,7 @@ const smsPhone = require('../services/smsPhone');
 const withdrawals = require('../services/withdrawals');
 const { getSettings } = require('../settings');
 const fairness = require('../game/fairness');
+const ads = require('../services/ads');
 
 const { httpLimit } = require('../rateLimit');
 
@@ -145,8 +146,24 @@ function playerRouter({ manager }) {
     res.json({ ok: true });
   }));
 
+  // Ad pictures are loaded by <img> tags, which cannot send the sign-in token. The address carries the
+  // ad's version, so phones may keep the picture for good.
+  router.get('/ads/:id/image', wrap(async (req, res) => {
+    const img = await ads.image(Number(req.params.id));
+    if (!img) return res.status(404).json({ error: 'Not found' });
+    res.set({ 'Content-Type': img.image_type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Disposition': 'inline' });
+    res.send(img.image);
+  }));
+
   // ---------- signed-in player ----------
   router.use(wrap(requireUser));
+
+  router.get('/ads', wrap(async (req, res) => {
+    const roomId = Number.parseInt(req.query.roomId, 10);
+    res.json({ ads: Number.isInteger(roomId) && roomId > 0 ? await ads.activeFor(roomId) : [] });
+  }));
+  router.post('/ads/views', wrap(async (req, res) => res.json({ counted: await ads.recordViews(req.user.id, req.body && req.body.ids) })));
+  router.post('/ads/:id/click', wrap(async (req, res) => res.json({ counted: await ads.recordClick(req.user.id, Number(req.params.id)) })));
 
   router.get('/me', wrap(async (req, res) => {
     const [stats, referrals, staffRole] = await Promise.all([

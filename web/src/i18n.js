@@ -77,6 +77,8 @@ const en = {
 
   'room.pickTitle': 'Choose up to {max} cartelas',
   'room.tapHint': 'Tap a number to buy it · tap again to return it',
+  'ad.label': 'Ad',
+  'ad.open': 'Open',
   'room.selected': '{n}/{max} selected',
   'room.perCartela': '{amount} ETB per cartela',
   'room.startsIn': 'Starts in',
@@ -352,6 +354,8 @@ const am = {
 
   'room.pickTitle': 'እስከ {max} ካርቴላ ይምረጡ',
   'room.tapHint': 'ለመግዛት ቁጥር ይጫኑ · ለመመለስ እንደገና ይጫኑ',
+  'ad.label': 'ማስታወቂያ',
+  'ad.open': 'ክፈት',
   'room.selected': '{n}/{max} ተመርጧል',
   'room.perCartela': 'የአንድ ካርቴላ ዋጋ {amount} ብር',
   'room.startsIn': 'ይጀምራል በ',
@@ -627,6 +631,8 @@ const om = {
 
   'room.pickTitle': 'Kaartellaa hanga {max} filadhaa',
   'room.tapHint': 'Bituuf lakkoofsa tuqi · deebisuuf irra deebi’ii tuqi',
+  'ad.label': 'Beeksisa',
+  'ad.open': 'Bani',
   'room.selected': '{n}/{max} filatame',
   'room.perCartela': 'Kaartellaa tokko {amount} Birr',
   'room.startsIn': 'Jalqaba',

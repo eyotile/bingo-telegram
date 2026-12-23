@@ -5,7 +5,7 @@ import { Loading } from './common';
 
 const ACTIONS = [
   ['', 'Everything'], ['deposit', 'Deposits'], ['dep', 'Deposits (bot)'], ['withdrawal', 'Withdrawals'], ['wd', 'Withdrawals (bot)'],
-  ['user', 'Players'], ['room', 'Rooms'], ['settings', 'Settings'], ['staff', 'Staff'], ['broadcast', 'Broadcasts'], ['login', 'Sign-ins']
+  ['user', 'Players'], ['room', 'Rooms'], ['settings', 'Settings'], ['staff', 'Staff'], ['broadcast', 'Broadcasts'], ['ad', 'Ads'], ['login', 'Sign-ins']
 ];
 
 /** Turns a log entry's details into one readable line. */
@@ -22,6 +22,10 @@ function describe(e) {
     case 'staff.add': return `Added ${d.name} (${d.telegramId}) as ${d.role}`;
     case 'staff.update': return `Staff ${d.telegramId}: ${Object.entries(d).filter(([k]) => k !== 'telegramId').map(([k, v]) => `${k} → ${v}`).join(', ')}`;
     case 'broadcast': return `Message to ${d.queued} players: "${String(d.text || '').slice(0, 80)}"`;
+    case 'ad.create': return `Ad #${d.id} created${d.title ? `: "${d.title}"` : ''}`;
+    case 'ad.update': return `Ad #${d.id} changed${d.title ? ` ("${d.title}")` : ''}${d.active === false ? ' · off' : ''}`;
+    case 'ad.image': return `Ad #${d.id}: new picture (${Math.round(d.bytes / 1024)} KB)`;
+    case 'ad.delete': return `Ad #${d.id} deleted`;
     case 'login.password': return `Signed in with the admin password from ${d.ip}`;
     case 'login.failed': return `Wrong admin password from ${d.ip}`;
     default: return JSON.stringify(d).slice(0, 160);

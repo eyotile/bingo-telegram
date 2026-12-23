@@ -46,13 +46,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, token } = {}) {
+async function request(path, { method = 'GET', body, token, file } = {}) {
   const headers = {};
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (file) headers['content-type'] = file.type;
+  else if (body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(path, { method, headers, body: file || (body === undefined ? undefined : JSON.stringify(body)) });
   } catch {
     throw new ApiError(0, { error: 'No connection. Check your internet and try again.', code: 'NETWORK' });
   }
@@ -71,7 +72,10 @@ export const api = {
 export const adminApi = {
   get: path => request(`/api/admin${path}`, { token: adminToken }),
   post: (path, body = {}) => request(`/api/admin${path}`, { method: 'POST', body, token: adminToken }),
-  patch: (path, body = {}) => request(`/api/admin${path}`, { method: 'PATCH', body, token: adminToken })
+  patch: (path, body = {}) => request(`/api/admin${path}`, { method: 'PATCH', body, token: adminToken }),
+  delete: path => request(`/api/admin${path}`, { method: 'DELETE', token: adminToken }),
+  /** Sends a file (Blob) as the raw request body. */
+  upload: (path, file) => request(`/api/admin${path}`, { method: 'PUT', file, token: adminToken })
 };
 
 export const publicApi = {
