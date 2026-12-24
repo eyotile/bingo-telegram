@@ -77,9 +77,9 @@ test('deposit validation: minimum and missing transaction ID', async () => {
 test('admin approve (with amount override) and reject', async () => {
   const u = await createUser(1);
   const d1 = await deposits.submitDeposit(u, { amountCents: 10000, text: 'CLJ7AAAA11' });
-  const approved = await deposits.approveDeposit(d1.id, { amountCents: 9000, reviewer: 'test' });
+  const approved = await deposits.approveDeposit(d1.id, { amountCents: 9000, reviewer: 'test', role: 'owner' });
   assert.equal(approved.amount_cents, 9000);
-  await assert.rejects(deposits.approveDeposit(d1.id, { reviewer: 'test' }), { code: 'NOT_PENDING' });
+  await assert.rejects(deposits.approveDeposit(d1.id, { reviewer: 'test', role: 'owner' }), { code: 'NOT_PENDING' });
   const d2 = await deposits.submitDeposit(u, { amountCents: 10000, text: 'CLJ7AAAA22' });
   await deposits.rejectDeposit(d2.id, { reviewer: 'test', note: 'No such payment' });
   assert.equal((await balances(u.id)).main, 9000);

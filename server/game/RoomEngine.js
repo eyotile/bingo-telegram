@@ -32,7 +32,7 @@ const AUTO_CLAIM_DELAY_MS = 450;
  * Round lifecycle: selecting → playing → finished | cancelled → (break) → next round.
  */
 // Shortest gap between two `cards_update` messages to one room.
-const CARDS_EVERY_MS = 150;
+const CARDS_EVERY_MS = 1000;
 
 class RoomEngine {
   constructor(roomId, { emitter, log = console, seedFn = fairness.newSeed, onBalance, autoDelayMs = AUTO_CLAIM_DELAY_MS } = {}) {

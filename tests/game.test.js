@@ -96,7 +96,7 @@ test('selection rules: taken, max cards, funds, deselect refund, closed', async 
   engine.round.selectingEndsAt = Date.now() - 1;
   await assert.rejects(engine.selectCard(c, 20), { code: 'SELECTION_CLOSED' });
   await assert.rejects(engine.deselectCard(a, 10), { code: 'SELECTION_CLOSED' });
-  await new Promise(resolve => setTimeout(resolve, 200));   // cards_update is sent at most every 150 ms
+  await new Promise(resolve => setTimeout(resolve, 1100));  // cards_update is sent at most once a second
   assert.deepEqual(rec.of('cards_update').at(-1).data.taken.sort((x, y) => x - y), [10, 11, 12, 13]);
   await assertLedgerConsistent(assert);
 });

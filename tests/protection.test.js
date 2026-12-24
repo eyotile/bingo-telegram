@@ -164,7 +164,7 @@ test('every error code the server sends has a translation in English, Amharic an
   };
   walk(path.join(__dirname, '..', 'server'));
   // Admin-only or internal codes never reach a player.
-  for (const internal of ['FORBIDDEN', 'LOCKED', 'NOT_PENDING', 'NOT_FOUND', 'ROUND_GONE', 'SELF_APPROVE', 'OVER_PROVEN']) codes.delete(internal);
+  for (const internal of ['FORBIDDEN', 'LOCKED', 'NOT_PENDING', 'NOT_FOUND', 'ROUND_GONE', 'SELF_APPROVE', 'OVER_PROVEN', 'NO_PROOF']) codes.delete(internal);
   const missing = [];
   for (const lang of ['en', 'am', 'om']) {
     for (const code of codes) if (!DICTS[lang][`error.${code}`]) missing.push(`${lang}: error.${code}`);
@@ -192,12 +192,28 @@ test('cashiers cannot credit more than proven, nor approve their own deposit', a
   const cashier = await createUser(500);
   const d = await deposits.submitDeposit(cashier, { amountCents: 5000, text: 'CLJ7MINE01' });
   await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:500', role: 'cashier' }), { code: 'SELF_APPROVE' });
-  await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:501', role: 'cashier', amountCents: 900000 }), { code: 'OVER_PROVEN' });
+  // No SMS proves this one, so a cashier can't approve it at all (it would be money from nowhere).
+  await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:501', role: 'cashier' }), { code: 'NO_PROOF' });
+  await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:501', role: 'cashier', amountCents: 900000 }), { code: 'NO_PROOF' });
   // A bot button never credits more than proven, whoever taps it.
   await assert.rejects(deposits.approveDeposit(d.id, { reviewer: 'tg:1', role: 'owner', amountCents: 900000, allowOver: false }), { code: 'OVER_PROVEN' });
   // The owner may correct the amount in the panel.
   const ok = await deposits.approveDeposit(d.id, { reviewer: 'tg:1', role: 'owner', amountCents: 6000 });
   assert.equal(ok.amount_cents, 6000);
+  await assertLedgerConsistent(assert);
+});
+
+test('a manager may approve an unproven deposit after checking Telebirr, but never credit themselves', async () => {
+  const player = await createUser(1);
+  const d = await deposits.submitDeposit(player, { amountCents: 5000, text: 'CLJ7NOSMS1' });
+  const ok = await deposits.approveDeposit(d.id, { reviewer: 'tg:600', role: 'manager' });
+  assert.equal(ok.amount_cents, 5000);
+
+  const manager = await createUser(600);
+  await assert.rejects(deposits.manualDeposit(manager.id, { amountCents: 100000, reviewer: 'tg:600', role: 'manager' }), { code: 'SELF_APPROVE' });
+  const cash = await deposits.manualDeposit(manager.id, { amountCents: 2000, reviewer: 'tg:999', role: 'owner' });
+  assert.equal(cash.amount_cents, 2000);
+  assert.equal((await balances(manager.id)).main, 2000);
   await assertLedgerConsistent(assert);
 });
 

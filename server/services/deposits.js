@@ -204,8 +204,9 @@ async function afterApproval({ deposit, user, referral }) {
 
 /**
  * Approves a pending deposit by hand. With no amount, it credits what the house phone's SMS says was
- * received (or, when no SMS arrived, what the player entered). Only an owner or manager may credit more
- * than that: cashiers can't create money. Nobody but an owner may approve their own deposit.
+ * received (or, when no SMS arrived, what the player entered). Only an owner or manager may approve a deposit
+ * no SMS proves, or credit more than the proof: cashiers can't create money. Nobody but an owner may approve
+ * their own deposit.
  */
 async function approveDeposit(depositId, { amountCents, reviewer, role = null, reviewerTelegramId = null, allowOver }) {
   const result = await db.tx(async client => {
@@ -222,6 +223,11 @@ async function approveDeposit(depositId, { amountCents, reviewer, role = null, r
     const selfId = reviewerTelegramId ?? (/^tg:(\d+)$/.exec(String(reviewer || '')) || [])[1];
     if (role !== 'owner' && selfId != null && Number(selfId) === Number(row.telegram_id)) {
       throw new DepositError('SELF_APPROVE', 'You cannot approve your own deposit. Ask the owner.');
+    }
+    // With no SMS, nothing proves the money arrived: the amount is only what the player typed. Crediting it
+    // is then creating money, which only an owner or a manager may do (after checking the Telebirr app).
+    if (row.sms_cents == null && !['owner', 'manager'].includes(role)) {
+      throw new DepositError('NO_PROOF', 'No SMS proves this payment yet. The owner or a manager must check Telebirr and approve it.');
     }
     const proven = row.sms_cents != null ? Number(row.sms_cents) : Number(row.claimed_cents);
     const amount = Number.isSafeInteger(amountCents) && amountCents > 0 ? amountCents : proven;
@@ -254,9 +260,17 @@ async function rejectDeposit(depositId, { reviewer, note }) {
 }
 
 /** Admin credit without a player request (for example cash paid in person). */
-async function manualDeposit(userId, { amountCents, note, reviewer }) {
+async function manualDeposit(userId, { amountCents, note, reviewer, role = null }) {
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new DepositError('AMOUNT', 'Enter an amount.');
   const result = await db.tx(async client => {
+    // Nobody but an owner credits their own player account.
+    const selfId = (/^tg:(\d+)$/.exec(String(reviewer || '')) || [])[1];
+    if (role !== 'owner' && selfId != null) {
+      const { rows: [target] } = await client.query('SELECT telegram_id FROM users WHERE id = $1', [userId]);
+      if (target && Number(target.telegram_id) === Number(selfId)) {
+        throw new DepositError('SELF_APPROVE', 'You cannot credit your own account. Ask the owner.');
+      }
+    }
     const { rows } = await client.query(
       `INSERT INTO deposits (user_id, method, claimed_cents, user_text, note)
        VALUES ($1, 'manual', $2, NULL, $3) RETURNING id`,

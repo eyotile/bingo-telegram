@@ -28,8 +28,9 @@ const ADMIN_TTL = 12 * 60 * 60;
  * old. Signing in from Telegram is not affected, so the owner is never locked out.
  */
 const GUESS_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_INIT_DATA_MAX_AGE = 60 * 60;
 const MAX_GUESSES_PER_IP = 5;
-const MAX_GUESSES_TOTAL = 30;
+const MAX_GUESSES_TOTAL = 200; // a stranger can't lock the owner out with a few guesses; the password is 12+ characters
 const guessLimiter = {
   byIp: new Map(),
   all: [],
@@ -86,7 +87,8 @@ function adminRouter({ manager, broadcast }) {
     if (initData) {
       let telegramId = null;
       try {
-        const { user } = verifyInitData(initData, config.botToken, config.initDataMaxAgeSeconds);
+        // Staff sign-in data must be fresh (opened within the hour), so an old copy can't be replayed.
+        const { user } = verifyInitData(initData, config.botToken, Math.min(config.initDataMaxAgeSeconds, ADMIN_INIT_DATA_MAX_AGE));
         telegramId = user.id;
         if (await staff.roleForTelegramId(user.id)) {
           return res.json({ token: session.sign({ admin: `tg:${user.id}` }, ADMIN_TTL) });
@@ -152,7 +154,13 @@ function adminRouter({ manager, broadcast }) {
     res.json({ actor: req.admin, name, role: req.role, permissions: staff.ROLES[req.role] });
   }));
 
-  const fail = (res, error) => res.status(400).json({ error: error.message, code: error.code });
+  // Validation messages are explained to the admin; database and system errors are logged, not shown.
+  const internal = error => !error || Boolean(error.severity || error.routine || error.syscall || error.errno);
+  const fail = (res, error) => {
+    if (!internal(error)) return res.status(400).json({ error: error.message, code: error.code });
+    console.error('[admin]', error && (error.stack || error));
+    return res.status(500).json({ error: 'Something went wrong. Try again.' });
+  };
 
   router.get('/stats', need('dashboard'), wrap(async (req, res) => {
     const day = `date_trunc('day', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'`;
@@ -212,7 +220,7 @@ function adminRouter({ manager, broadcast }) {
   router.post('/users/:id/deposit', need('payments.manual'), wrap(async (req, res) => {
     try {
       const deposit = await deposits.manualDeposit(Number(req.params.id), {
-        amountCents: toCents(req.body.amount), note: req.body.note, reviewer: req.admin
+        amountCents: toCents(req.body.amount), note: req.body.note, reviewer: req.admin, role: req.role
       });
       await audit(req.admin, 'deposit.manual', { userId: Number(req.params.id), amountCents: deposit.amount_cents });
       res.json({ deposit });
