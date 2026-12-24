@@ -8,7 +8,7 @@ import { CARDS, CARD_IDS, LETTERS, letterFor } from '../cards';
 import { birr, seconds } from '../format';
 import { useNow } from '../hooks';
 import { haptic } from '../telegram';
-import { playEffect, playNumber, preloadVoice, setSoundEnabled, soundEnabled } from '../audio';
+import { playEffect, playNumber, preloadVoice, setSoundEnabled, soundEnabled, prepareNumber } from '../audio';
 import BingoCard from '../components/BingoCard';
 import CallWheel from '../components/CallWheel';
 import AdSlot from '../components/AdBanner';
@@ -20,7 +20,7 @@ const initial = { state: null, mine: null, result: null, cancelled: null, error:
 // Every phone shows and announces a called number at the server's call time plus this delay. Phones whose
 // network brings the call in sooner wait a little; so a fast and a slow phone show it at the same moment.
 // A call that arrives later than this (a very slow network) is shown at once.
-const PLAYOUT_MS = 700;
+const PLAYOUT_MS = 450; // keep equal to the server's AUTO_CLAIM_DELAY_MS
 function playoutDelay(at) {
   if (!Number.isFinite(at) || !clockMeasured()) return 0;
   return Math.min(Math.max(at + PLAYOUT_MS - serverNow(), 0), PLAYOUT_MS);
@@ -120,6 +120,8 @@ export default function Room() {
         playNumber(voiceRef.current, data.number);
       };
       const wait = playoutDelay(data.at);
+      // Get the voice ready while the number waits for its moment, so sound and picture land together.
+      if (wait) prepareNumber(voiceRef.current, data.number);
       if (!wait) return show();
       const timer = setTimeout(() => { pending.delete(timer); show(); }, wait);
       pending.add(timer);
@@ -166,13 +168,35 @@ export default function Room() {
     };
   }, [socket, roomId, t, toast]);
 
+  // A tapped cartela changes colour at once; the server's answer confirms it, or puts it back with the reason.
+  const [picking, setPicking] = useState({});
+  const pickingRef = useRef(picking);
+  pickingRef.current = picking;
   const toggleCard = useCallback(async cardId => {
+    const now = pickingRef.current;
+    if (now[cardId]) return;
     const mine = s.mine && s.mine.cards.some(c => c.cardId === cardId);
+    if (!mine) {
+      const adds = Object.values(now).filter(v => v === 'add').length;
+      const removes = Object.values(now).filter(v => v === 'remove').length;
+      const max = s.state ? s.state.maxCardsPerUser : 4;
+      if ((s.mine ? s.mine.cards.length : 0) + adds - removes >= max) {
+        haptic('error');
+        return toast(errorText(t, { code: 'MAX_CARDS', params: { max } }), 'error');
+      }
+    }
     haptic('light');
+    const mark = value => setPicking(p => {
+      const next = { ...p };
+      if (value) next[cardId] = value; else delete next[cardId];
+      return next;
+    });
+    mark(mine ? 'remove' : 'add');
     const reply = await emitAck(socket, mine ? 'deselect_card' : 'select_card', { roomId, cardId });
     if (reply.ok) dispatch({ type: 'MINE', mine: reply.mine });
     else { haptic('error'); toast(errorText(t, reply), 'error'); }
-  }, [s.mine, socket, roomId, toast, t]);
+    mark(null);
+  }, [s.mine, s.state, socket, roomId, toast, t]);
 
   // The numbers the player ticked on each cartela this round. Kept for the round, even if the app reloads.
   const [ticks, toggleTick, replaceTicks] = useTicks(s.mine && s.mine.roundId);
@@ -233,7 +257,7 @@ export default function Room() {
   else if (!state.enabled || !round) body = <div className="center-msg"><p>{t('room.closed')}</p></div>;
   else if (result) body = <ResultView result={result} mine={mine} t={t} />;
   else if (cancelled) body = <CancelledView reason={cancelled.reason} t={t} />;
-  else if (round.status === 'selecting') body = <PickView state={state} mine={mine} t={t} onToggle={toggleCard} tickMode={tickMode} onTickMode={chooseTickMode} />;
+  else if (round.status === 'selecting') body = <PickView state={state} mine={mine} picking={picking} t={t} onToggle={toggleCard} tickMode={tickMode} onTickMode={chooseTickMode} />;
   else if (round.status === 'playing') body = <GameView state={state} mine={mine} t={t} onClaim={claim} marks={marks} onTick={tickMode === 'auto' ? null : tick} tickMode={tickMode} onTickMode={chooseTickMode} />;
   else body = (
     <div className="waiting-next">
@@ -267,10 +291,17 @@ function StatBox({ label, value, accent }) {
   );
 }
 
-function PickView({ state, mine, t, onToggle, tickMode, onTickMode }) {
+function PickView({ state, mine, picking, t, onToggle, tickMode, onTickMode }) {
   const now = useNow(250);
   const round = state.round;
-  const mineIds = useMemo(() => new Set(mine ? mine.cards.map(c => c.cardId) : []), [mine]);
+  // The player's cartelas as they will be once the taps on the way to the server are confirmed.
+  const mineIds = useMemo(() => {
+    const ids = new Set(mine ? mine.cards.map(c => c.cardId) : []);
+    for (const [id, action] of Object.entries(picking)) {
+      if (action === 'add') ids.add(Number(id)); else ids.delete(Number(id));
+    }
+    return ids;
+  }, [mine, picking]);
   const taken = useMemo(() => new Set(round.taken), [round.taken]);
   const [preview, setPreview] = useState(null);
   const remaining = round.selectingEndsAt - now;
@@ -306,7 +337,7 @@ function PickView({ state, mine, t, onToggle, tickMode, onTickMode }) {
           return (
             <button
               key={id}
-              className={`cartela-num ${isMine ? 'mine' : ''} ${isTaken ? 'taken' : ''} ${previewId === id ? 'previewing' : ''}`}
+              className={`cartela-num ${isMine ? 'mine' : ''} ${isTaken ? 'taken' : ''} ${previewId === id ? 'previewing' : ''} ${picking[id] ? 'saving' : ''}`}
               disabled={isTaken}
               onClick={() => { setPreview(id); onToggle(id); }}
             >

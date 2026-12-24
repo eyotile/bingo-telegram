@@ -15,14 +15,14 @@ class GameError extends Error {
   }
 }
 
-const FIRST_CALL_DELAY_MS = 2500;
+const FIRST_CALL_DELAY_MS = 1500;
 // A line counts only if BINGO is pressed before the next number is called. A press that reaches the server
 // up to this long after the next call still counts for the previous number: the app shows each number
-// 0.7 s after the server calls it, and a slow network needs a moment more.
+// 0.45 s after the server calls it, and a slow network needs a moment more.
 const CLAIM_GRACE_MS = 2000;
-// Auto-BINGO claims when the number appears on players' phones (the app's 0.7 s playout delay), not
+// Auto-BINGO claims when the number appears on players' phones (the app's 0.45 s playout delay), not
 // before anyone can see it.
-const AUTO_CLAIM_DELAY_MS = 700;
+const AUTO_CLAIM_DELAY_MS = 450;
 
 /**
  * Runs the rounds of one room. All state changes go through `this.run()`, a per-room queue, so the
@@ -218,13 +218,15 @@ class RoomEngine {
 
     // Manual players tick the numbers and press BINGO before the next call; Auto players are claimed for
     // when the number shows on their phones. After the last ball, there is one more interval to claim.
-    this.schedule(this.room.call_interval_ms, () => this.callNext());
+    // Timed from the call itself, so the database write never stretches the beat.
+    const since = Date.now() - round.lastCallAt;
+    this.schedule(this.room.call_interval_ms - since, () => this.callNext());
     if (this.autoCards(round).length) {
       clearTimeout(this.autoTimer);
       this.autoTimer = setTimeout(() => {
         this.autoTimer = null;
         this.run(() => this.autoClaim(round)).catch(error => this.fail(error));
-      }, this.autoDelayMs);
+      }, Math.max(0, this.autoDelayMs - since));
     }
   }
 
