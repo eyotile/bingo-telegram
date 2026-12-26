@@ -28,9 +28,13 @@ const toLocalInput = iso => {
 };
 const fromLocalInput = value => (value ? new Date(value).toISOString() : null);
 
+const BANNER_W = 1200;
+const BANNER_H = 300; // the banner bar is 4:1
+
 /**
- * Makes a picture light for players' phones: at most 1200 px wide, re-encoded. GIFs are sent as they are,
- * so they keep moving.
+ * Turns any picture into the banner shape (4:1, at most 1200 × 300), cutting the edges that don't fit,
+ * exactly as players will see it, and makes it light for their phones. GIFs are sent as they are, so they
+ * keep moving (the bar crops them the same way when shown).
  */
 async function preparePicture(file) {
   if (file.type === 'image/gif') {
@@ -39,19 +43,22 @@ async function preparePicture(file) {
   }
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Use a PNG, JPG, GIF or WebP picture.');
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1200 / bitmap.width);
+  // Largest 4:1 window in the middle of the picture.
+  let sw = bitmap.width, sh = Math.round(bitmap.width / 4);
+  if (sh > bitmap.height) { sh = bitmap.height; sw = Math.round(bitmap.height * 4); }
+  const sx = Math.round((bitmap.width - sw) / 2), sy = Math.round((bitmap.height - sh) / 2);
+  const scale = Math.min(1, BANNER_W / sw);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
+  canvas.width = Math.round(sw * scale);
+  canvas.height = Math.round(sh * scale);
   const g = canvas.getContext('2d');
   g.fillStyle = '#0b0b0d';
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  g.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
   const encode = type => new Promise(resolve => canvas.toBlob(resolve, type, 0.85));
   let blob = await encode('image/webp');
   if (!blob || blob.type !== 'image/webp') blob = await encode('image/jpeg');
-  if (file.size <= MAX_BYTES && file.size < blob.size) blob = file;
-  if (blob.size > MAX_BYTES) throw new Error('This picture is too big even after shrinking (max 800 KB).');
+  if (!blob || blob.size > MAX_BYTES) throw new Error('This picture is too big even after shrinking (max 800 KB).');
   return blob;
 }
 
@@ -66,7 +73,7 @@ export default function AdsPanel() {
       <button className="btn btn-primary btn-block" onClick={() => setEditing({ ...NEW_AD })}>+ New ad</button>
       <p className="muted small">
         Ads show at the top of the screen while players pick cartelas and while they wait for the next round.
-        They take turns, each for its own seconds, and never cover the cartelas. Best picture size: 1200 × 400 (3:1).
+        They take turns, each for its own seconds, and never cover the cartelas. Ads are a slim bar like a banner in Telebirr. Best picture: 1200 × 300 (4:1); other shapes are cut to fit (see the preview).
       </p>
       {!data.ads.length && <div className="card muted center">No ads yet.</div>}
       <div className="card rows">
@@ -167,7 +174,7 @@ function AdEditor({ ad, rooms, onClose, onSaved }) {
         </div>
 
         <label className="file-pick">
-          <span>Picture (PNG, JPG, GIF or WebP · best 1200 × 400)</span>
+          <span>Picture (PNG, JPG, GIF or WebP · best 1200 × 300, a wide banner)</span>
           <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={pick} />
         </label>
         <label><span>Title (optional)</span><input value={form.title} onChange={e => set('title', e.target.value)} maxLength={60} /></label>

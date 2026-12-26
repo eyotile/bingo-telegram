@@ -3,42 +3,33 @@ import { api } from '../api';
 import { openLink } from '../telegram';
 
 /**
- * One ad as players see it: a picture (3:1), a short title and text, and a button when there is a link.
- * Used by the player app and by the admin's preview, so the owner sees exactly what players will see.
+ * One ad as players see it: a slim bar of the same height on every phone, like a banner in a payment app.
+ * A picture fills the bar (cropped to fit, never stretched); the title, if any, sits on it. Without a
+ * picture the title and text fill the bar. Used by the player app and by the admin's preview.
  */
-export function AdCard({ ad, label, openLabel, cycleKey, onOpen, shape }) {
+export function AdCard({ ad, label, openLabel, cycleKey, onOpen }) {
   const clickable = Boolean(ad.linkUrl && onOpen);
-  const hasText = Boolean(ad.title || ad.body || ad.linkUrl);
-  // Every ad in a room takes the same space, so the cartela numbers below never move while players tap.
-  const box = shape ? shape.box : Boolean(ad.imageUrl);
-  const row = shape ? shape.row : hasText;
-  const tagInRow = !box;
+  const picture = Boolean(ad.imageUrl);
+  const words = picture ? Boolean(ad.title) : Boolean(ad.title || ad.body);
   return (
     <div
-      className={`ad-card ${clickable ? 'clickable' : ''} ${shape ? 'fixed' : ''}`}
+      className={`ad-card ${picture ? 'has-picture' : 'text-only'} ${clickable ? 'clickable' : ''}`}
       role={clickable ? 'link' : undefined}
       tabIndex={clickable ? 0 : undefined}
       onClick={clickable ? () => onOpen(ad) : undefined}
       onKeyDown={clickable ? e => { if (e.key === 'Enter') onOpen(ad); } : undefined}
     >
-      {box && (
-        <div className="ad-img">
-          {ad.imageUrl
-            ? <img src={ad.imageUrl} alt={ad.title || label} draggable="false" />
-            : <div className="ad-poster"><strong>{ad.title || ad.body}</strong></div>}
-        </div>
-      )}
-      {row && (
-        <div className="ad-text">
-          {tagInRow && <span className="ad-tag inline">{label}</span>}
+      {picture && <img className="ad-picture" src={ad.imageUrl} alt={ad.title || label} draggable="false" />}
+      {(words || ad.linkUrl) && (
+        <div className={`ad-over ${picture && words ? 'shade' : ''}`}>
           <div className="ad-words">
             {ad.title && <strong>{ad.title}</strong>}
-            {ad.body && <span>{ad.body}</span>}
+            {!picture && ad.body && <span>{ad.body}</span>}
           </div>
-          {ad.linkUrl && <span className="btn btn-small ad-open">{openLabel}</span>}
+          {ad.linkUrl && <span className="ad-open">{openLabel} ›</span>}
         </div>
       )}
-      {!tagInRow && <span className="ad-tag">{label}</span>}
+      <span className="ad-tag">{label}</span>
       {cycleKey !== undefined && <div key={cycleKey} className="ad-progress" style={{ animationDuration: `${ad.seconds}s` }} />}
     </div>
   );
@@ -88,12 +79,11 @@ export default function AdSlot({ roomId, t }) {
   }, []);
 
   if (!ad) return null;
-  const shape = { box: ads.some(a => a.imageUrl), row: ads.some(a => a.title || a.body || a.linkUrl) };
   const open = a => {
     api.post(`/api/ads/${a.id}/click`).catch(() => {});
     openLink(a.linkUrl);
   };
   return (
-    <AdCard ad={ad} label={t('ad.label')} openLabel={t('ad.open')} cycleKey={ads.length > 1 ? `${ad.id}:${turn}` : undefined} onOpen={open} shape={shape} />
+    <AdCard ad={ad} label={t('ad.label')} openLabel={t('ad.open')} cycleKey={ads.length > 1 ? `${ad.id}:${turn}` : undefined} onOpen={open} />
   );
 }
