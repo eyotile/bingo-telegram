@@ -15,7 +15,8 @@ const PERMISSIONS = [
 const ROLES = {
   owner: PERMISSIONS,
   manager: ['dashboard', 'payments', 'payments.manual', 'users.view', 'users.flags', 'rooms', 'rounds', 'live', 'broadcast', 'ads'],
-  cashier: ['dashboard', 'payments', 'users.view']
+  // Cashiers handle the money queue (deposits and withdrawals) and post ads; nothing else.
+  cashier: ['dashboard', 'payments', 'users.view', 'ads']
 };
 const STAFF_ROLES = ['manager', 'cashier'];
 

@@ -7,7 +7,7 @@ import { Loading, useAdminData } from './common';
 const ROLE_TEXT = {
   owner: 'Everything, including reports, settings, balance changes, agents, staff and the action log.',
   manager: 'Payments, players (ban/unban), manual deposits, rooms, rounds, live view, broadcasts and ads. No reports, settings or balance changes.',
-  cashier: 'Approve or reject deposits and withdrawals, and look up players. Gets the payment alerts in Telegram.'
+  cashier: 'Approve or reject deposits, mark withdrawals paid or reject them, post and manage ads, and look up players. Gets the payment alerts in Telegram. No rooms, settings, reports or balance changes.'
 };
 
 /** Owner-only: give people limited access. Staff sign in by opening the mini app's admin page from Telegram. */

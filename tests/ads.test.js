@@ -88,7 +88,7 @@ test('bad ads are refused with a clear message', async () => {
   assert.match(await bad(ad({ startsAt: '2026-12-25T10:00:00Z', endsAt: '2026-12-24T10:00:00Z' })), /after the start/);
 });
 
-test('views and clicks count once per player per period; managers may run ads, cashiers may not', async () => {
+test('views and clicks count once per player per period; managers and cashiers may run ads; a cashier gets nothing more', async () => {
   const { body: { ad: a } } = await call('POST', '/api/admin/ads', { token: owner, body: ad() });
   const p1 = session.sign({ uid: (await createUser(12)).id });
   const p2 = session.sign({ uid: (await createUser(13)).id });
@@ -105,9 +105,13 @@ test('views and clicks count once per player per period; managers may run ads, c
   const manager = session.sign({ admin: 'tg:700' }, 3600);
   const cashier = session.sign({ admin: 'tg:701' }, 3600);
   assert.equal((await call('GET', '/api/admin/ads', { token: manager })).status, 200);
-  assert.equal((await call('GET', '/api/admin/ads', { token: cashier })).status, 403);
-  assert.equal((await call('DELETE', `/api/admin/ads/${a.id}`, { token: cashier })).status, 403);
-  assert.equal((await call('DELETE', `/api/admin/ads/${a.id}`, { token: manager })).status, 200);
+  assert.equal((await call('GET', '/api/admin/ads', { token: cashier })).status, 200);
+  assert.equal((await call('GET', '/api/admin/withdrawals', { token: cashier })).status, 200);
+  assert.equal((await call('GET', '/api/admin/deposits', { token: cashier })).status, 200);
+  for (const path of ['/api/admin/settings', '/api/admin/rooms', '/api/admin/staff', '/api/admin/reports']) {
+    assert.equal((await call('GET', path, { token: cashier })).status, 403, path);
+  }
+  assert.equal((await call('DELETE', `/api/admin/ads/${a.id}`, { token: cashier })).status, 200);
   assert.equal((await call('GET', '/api/ads?roomId=1', { token: p1 })).body.ads.length, 0);
   const log = await db.query(`SELECT action FROM audit_log WHERE action LIKE 'ad.%' ORDER BY id`);
   assert.deepEqual(log.rows.map(r => r.action), ['ad.create', 'ad.delete']);
