@@ -51,12 +51,18 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
+  background: transparent; /* the page colour is on <html>; the glow layer below sits between the two */
+  min-height: 100vh;
+}
+/* The red glow sits on its own fixed layer that the phone's graphics chip just keeps in place, instead of
+   "background-attachment: fixed", which made the browser repaint the whole screen on every scroll frame. */
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
     radial-gradient(110% 55% at 0% 0%, rgba(150, 14, 20, .55) 0%, transparent 62%),
     radial-gradient(90% 45% at 100% 100%, rgba(120, 10, 14, .45) 0%, transparent 60%),
     linear-gradient(180deg, #1c0506 0%, #0e0203 100%);
-  background-attachment: fixed;
-  min-height: 100vh;
+  transform: translateZ(0);
 }
 #root { min-height: 100vh; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -366,8 +372,8 @@ label.inline select, label.inline input:not([type="checkbox"]) { width: auto; }
   position: fixed; left: 12px; right: 12px; bottom: calc(10px + var(--safe-bottom)); z-index: 50;
   max-width: 536px; margin: 0 auto; height: var(--nav-h);
   display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px;
-  background: rgba(28, 7, 8, .82); border: 1px solid var(--line-2); border-radius: 24px;
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  /* Solid instead of a see-through blur: blurring what scrolls behind costs phones a redraw every frame. */
+  background: rgba(24, 6, 7, .97); border: 1px solid var(--line-2); border-radius: 24px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, .5);
 }
 .nav-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); font-size: 11px; border-radius: 18px; }
@@ -807,7 +813,7 @@ details summary { cursor: pointer; }
   position: sticky; bottom: calc(8px + var(--safe-bottom)); z-index: 30;
   display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;
   padding: 8px; border-radius: 20px; border: 1px solid var(--line);
-  background: rgba(18, 3, 4, .82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  background: rgba(18, 3, 4, .97);
   box-shadow: 0 -8px 28px rgba(0, 0, 0, .45);
 }
 .claim-dock .bingo-btn { min-height: 52px; }
@@ -838,7 +844,7 @@ details summary { cursor: pointer; }
 .admin-topbar {
   position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 10px;
   margin: 0 -14px 14px; padding: calc(10px + var(--safe-top, 0px)) 14px 10px;
-  background: rgba(16, 3, 4, .88); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line);
+  background: rgba(16, 3, 4, .97); border-bottom: 1px solid var(--line);
 }
 .admin-topbar-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .admin-topbar-title strong { font-family: var(--display); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -852,7 +858,7 @@ details summary { cursor: pointer; }
 .admin-bottom {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; justify-content: center; gap: 2px;
   padding: 6px 8px calc(6px + var(--safe-bottom));
-  background: rgba(16, 3, 4, .95); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line);
+  background: rgba(16, 3, 4, .98); border-top: 1px solid var(--line);
 }
 .admin-bottom button {
   flex: 1; max-width: 124px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 2px;
