@@ -5,6 +5,7 @@ import { birr, dateTime } from '../format';
 import { copyText } from '../telegram';
 import { Loading, StatusFilter, useAdminData, who } from './common';
 import Icon from './icons';
+import { useAsk } from './ask';
 
 export function DepositsPanel() {
   const [status, setStatus] = useState('pending');
@@ -24,6 +25,7 @@ function DepositList({ status }) {
   const toast = useToast();
   const { data, error, reload } = useAdminData(`/deposits?status=${status}`, status === 'pending' ? 5000 : 0);
   const [amounts, setAmounts] = useState({});
+  const [ask, dialog] = useAsk();
 
   const act = async (id, action) => {
     try {
@@ -31,7 +33,7 @@ function DepositList({ status }) {
         await adminApi.post(`/deposits/${id}/approve`, { amount: amounts[id] ?? '' });
         toast(`Deposit #${id} approved`, 'success');
       } else {
-        const note = window.prompt('Reason shown to the player (optional):') ?? null;
+        const note = await ask({ title: `Reject deposit #${id}?`, input: 'Reason shown to the player (optional)', okLabel: 'Reject', danger: true });
         if (note === null) return;
         await adminApi.post(`/deposits/${id}/reject`, { note });
         toast(`Deposit #${id} rejected`, 'info');
@@ -46,6 +48,7 @@ function DepositList({ status }) {
   if (!data.deposits.length) return <p className="empty">No {status} deposits.</p>;
   return (
     <div className="pay-list">
+      {dialog}
       {data.deposits.map(d => (
         <div key={d.id} className="pay-card card">
           <div className="pay-head">
@@ -123,16 +126,23 @@ export function WithdrawalsPanel() {
   const toast = useToast();
   const [status, setStatus] = useState('pending');
   const { data, error, reload } = useAdminData(`/withdrawals?status=${status}`, status === 'pending' ? 5000 : 0);
+  const [ask, dialog] = useAsk();
 
   const act = async (id, action) => {
     try {
       if (action === 'paid') {
-        const note = window.prompt('Payment reference (optional):');
+        const note = await ask({
+          title: `Mark withdrawal #${id} as paid?`, message: 'Only after you have sent the money in Telebirr.',
+          input: 'Telebirr transaction number (optional)', okLabel: 'Mark paid'
+        });
         if (note === null) return;
         await adminApi.post(`/withdrawals/${id}/paid`, { note });
         toast(`Withdrawal #${id} marked paid`, 'success');
       } else {
-        const note = window.prompt('Reason (the money goes back to the player):');
+        const note = await ask({
+          title: `Reject withdrawal #${id}?`, message: 'The money goes back to the player\'s balance.',
+          input: 'Reason shown to the player (optional)', okLabel: 'Reject and refund', danger: true
+        });
         if (note === null) return;
         await adminApi.post(`/withdrawals/${id}/reject`, { note });
         toast(`Withdrawal #${id} rejected and refunded`, 'info');
@@ -145,6 +155,7 @@ export function WithdrawalsPanel() {
 
   return (
     <div className="stack">
+      {dialog}
       <StatusFilter value={status} options={['pending', 'paid', 'rejected']} onChange={setStatus} />
       {!data ? <Loading error={error} /> : !data.withdrawals.length ? <p className="empty">No {status} withdrawals.</p> : (
         <div className="pay-list">

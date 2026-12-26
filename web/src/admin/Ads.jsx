@@ -6,6 +6,7 @@ import Modal from '../components/Modal';
 import { AdCard } from '../components/AdBanner';
 import { Loading, useAdminData } from './common';
 import Icon from './icons';
+import { useAsk } from './ask';
 
 const NEW_AD = { title: '', body: '', linkUrl: '', seconds: 6, roomIds: null, active: true, startsAt: null, endsAt: null, sortOrder: 0 };
 const MAX_BYTES = 800 * 1024;
@@ -100,6 +101,7 @@ function AdEditor({ ad, rooms, onClose, onSaved }) {
   const [form, setForm] = useState({ ...ad, startsAt: toLocalInput(ad.startsAt), endsAt: toLocalInput(ad.endsAt), linkUrl: ad.linkUrl || '' });
   const [picture, setPicture] = useState(null); // { blob, url } waiting to be uploaded
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useAsk();
   const set = (key, value) => setForm(f => ({ ...f, [key]: value }));
   useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.url); }, [picture]);
 
@@ -140,7 +142,7 @@ function AdEditor({ ad, rooms, onClose, onSaved }) {
     }
   };
   const remove = async () => {
-    if (!window.confirm('Delete this ad? Its view and click counts are deleted too.')) return;
+    if (!await ask({ title: `Delete ad #${ad.id}?`, message: 'Its view and click counts are deleted too.', okLabel: 'Delete', danger: true })) return;
     setBusy(true);
     try {
       await adminApi.delete(`/ads/${ad.id}`);
@@ -155,6 +157,7 @@ function AdEditor({ ad, rooms, onClose, onSaved }) {
   const preview = { ...form, imageUrl: picture ? picture.url : ad.imageUrl, linkUrl: form.linkUrl.trim() || null, seconds: Number(form.seconds) || 6 };
   return (
     <Modal title={ad.id ? `Edit ad #${ad.id}` : 'New ad'} onClose={onClose} wide>
+      {dialog}
       <form className="form" onSubmit={save}>
         <div className="ad-preview">
           <span className="muted tiny">How players see it</span>

@@ -116,6 +116,14 @@ function DepositForm() {
           </div>
         ))}
       </div>
+      <div className="card receipt-example">
+        <h3>{t('wallet.exampleTitle')}</h3>
+        <img src="/img/telebirr-example.webp" alt={t('wallet.exampleAlt')} width="1070" height="972" loading="lazy" decoding="async" />
+        <ol className="receipt-legend">
+          <li><span className="receipt-mark gold">1</span>{t('wallet.exampleAmount')}</li>
+          <li><span className="receipt-mark red">2</span>{t('wallet.exampleTxn')}</li>
+        </ol>
+      </div>
       <form className="card form" onSubmit={submit}>
         <AmountInput label={t('wallet.amount')} value={amount} onChange={setAmount} hint={t('wallet.minDeposit', { amount: birr(config.minDepositCents) })} />
         <label>

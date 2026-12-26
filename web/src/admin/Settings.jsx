@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import { useToast } from '../store';
+import { useAsk } from './ask';
 import { Loading } from './common';
 
 // Money settings are stored in santim but edited in birr.
@@ -23,7 +24,7 @@ const LABELS = {
   smsTxnPattern: 'SMS transaction ID pattern (regex)',
   smsReceivedPattern: 'SMS "received" pattern (regex)',
   smsPayerPattern: 'SMS payer phone pattern (regex, captures the last 4 digits)',
-  smsRequirePayerMatch: 'Auto-approve only when the payer phone and the amount match the player (recommended)',
+  smsRequirePayerMatch: 'Hold payments from a number other than the player\'s phone for my approval (off: approve them at once and tell me the number)',
   maxPendingDeposits: 'Pending deposits allowed per player'
 };
 
@@ -149,9 +150,10 @@ export function BroadcastPanel() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const [ask, dialog] = useAsk();
   const send = async e => {
     e.preventDefault();
-    if (!window.confirm('Send this message to every player?')) return;
+    if (!await ask({ title: 'Send to every player?', message: 'The bot sends this message to everyone who started it. It can\'t be taken back.', okLabel: 'Send' })) return;
     setBusy(true);
     try {
       const r = await adminApi.post('/broadcast', { text });
@@ -165,6 +167,8 @@ export function BroadcastPanel() {
     }
   };
   return (
+    <>
+    {dialog}
     <form className="form card" onSubmit={send}>
       <h3>Message all players</h3>
       <p className="muted small">Sent by the bot to everyone who started it. Players who blocked the bot are skipped.</p>
@@ -172,5 +176,6 @@ export function BroadcastPanel() {
       <button className="btn btn-primary" disabled={busy || !text.trim()}>{busy ? '…' : 'Send'}</button>
       {result && <p className="notice notice-success">Queued for {result.total ?? result.queued ?? '?'} players{result.sent != null ? `, sent ${result.sent}` : ''}{result.failed ? `, failed ${result.failed}` : ''}.</p>}
     </form>
+    </>
   );
 }

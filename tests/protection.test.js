@@ -56,6 +56,8 @@ test.after(async () => {
 });
 
 test('a transaction ID paid from someone else\'s phone is not approved automatically', async () => {
+  await updateSettings({ smsRequirePayerMatch: true }); // the owner can turn the payer check on in Settings
+  clearCache();
   const thief = await createUser(1, { phone: '0911119999' });   // learned the ID, didn't pay
   const payer = await createUser(2);                            // phone ends 1234, like the SMS
 
@@ -74,6 +76,8 @@ test('a transaction ID paid from someone else\'s phone is not approved automatic
 });
 
 test('an SMS paid from the player\'s own phone approves; one without a payer number waits', async () => {
+  await updateSettings({ smsRequirePayerMatch: true }); // the owner can turn the payer check on in Settings
+  clearCache();
   const u = await createUser(1);
   await deposits.receiveSms({ sender: '127', body: sms('100.00', 'CLJ7OWN001') });
   const ok = await deposits.submitDeposit(u, { amountCents: 10000, text: 'CLJ7OWN001' });
@@ -89,6 +93,21 @@ test('an SMS paid from the player\'s own phone approves; one without a payer num
   clearCache();
   await deposits.receiveSms({ sender: '127', body: sms('100.00', 'CLJ7OFF001', 'X(2519****0000)') });
   assert.equal((await deposits.submitDeposit(u, { amountCents: 10000, text: 'CLJ7OFF001' })).status, 'approved');
+  await assertLedgerConsistent(assert);
+});
+
+test('by default a payment from another number is approved at once, and the owner is told the number', async () => {
+  const u = await createUser(1, { phone: '0911115678' });
+  await deposits.receiveSms({ sender: '127', body: sms('50.00', 'CLJ7OTHER1', 'Abebe(2519****4321)') });
+  const d = await deposits.submitDeposit(u, { amountCents: 5000, text: 'CLJ7OTHER1' });
+  assert.equal(d.status, 'approved');
+  assert.equal((await balances(u.id)).main, 5000);
+  const alert = sent.find(m => m.to === 'admins' && m.text.includes(`Deposit #${d.id} auto-approved`));
+  assert.match(alert.text, /number ending 4321/);
+  // The same transaction ID still works only once.
+  const again = await deposits.submitDeposit(await createUser(2), { amountCents: 5000, text: 'CLJ7OTHER1' }).catch(e => e);
+  assert.ok(again instanceof Error || again.status !== 'approved');
+  assert.equal((await balances(u.id)).main, 5000);
   await assertLedgerConsistent(assert);
 });
 
@@ -174,6 +193,8 @@ test('every error code the server sends has a translation in English, Amharic an
 });
 
 test('approving a held deposit credits what the SMS proves, not what the player typed', async () => {
+  await updateSettings({ smsRequirePayerMatch: true }); // the owner can turn the payer check on in Settings
+  clearCache();
   const u = await createUser(1, { phone: '0911119999' });        // SMS payer ends 1234: held
   await deposits.receiveSms({ sender: '127', body: sms('10.00', 'CLJ7HELD01') });
   const d = await deposits.submitDeposit(u, { amountCents: 100000000, text: 'CLJ7HELD01' });

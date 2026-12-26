@@ -132,6 +132,8 @@ async function tryMatchDeposit(depositId) {
     const row = rows[0];
     const amountNote = row.sms_amount !== row.claimed_cents
       ? `Player entered ${birr(row.claimed_cents)}, SMS says ${birr(row.sms_amount)}` : null;
+    // With the payer check off, a payment from another number is approved too; the owner is told the number.
+    const payerNote = settings.smsRequirePayerMatch ? null : holdReason(row);
     const hold = (settings.smsRequirePayerMatch ? holdReason(row) : null) || await limitReason(client, row, settings);
     if (hold) {
       const note = [hold, amountNote].filter(Boolean).join(' ');
@@ -139,11 +141,12 @@ async function tryMatchDeposit(depositId) {
       return { held: note, row };
     }
     await client.query('UPDATE incoming_sms SET matched_deposit_id = $2 WHERE id = $1', [row.sms_id, row.id]);
-    return { approved: await approveInTx(client, row.id, row.sms_amount, 'sms', 'sms', amountNote) };
+    const note = [payerNote, amountNote].filter(Boolean).join(' ') || null;
+    return { approved: await approveInTx(client, row.id, row.sms_amount, 'sms', 'sms', note), payerNote };
   });
   if (!outcome) return null;
   if (outcome.approved) {
-    await afterApproval(outcome.approved);
+    await afterApproval({ ...outcome.approved, payerNote: outcome.payerNote });
     return { deposit: outcome.approved.deposit };
   }
   const { row, held } = outcome;
@@ -192,13 +195,14 @@ async function payReferralBonus(client, deposit) {
   return { userId: row.referred_by, telegramId: row.referrer_telegram_id, language: row.referrer_language, amountCents: referralBonusCents };
 }
 
-async function afterApproval({ deposit, user, referral }) {
+async function afterApproval({ deposit, user, referral, payerNote = null }) {
   notify.toUser(user.telegram_id, notify.playerTexts(user.language).depositApproved(birr(deposit.amount_cents), birr(user.main_cents + user.bonus_cents)));
   if (referral) {
     notify.toUser(referral.telegramId, notify.playerTexts(referral.language).referralPaid(birr(referral.amountCents)));
   }
   if (deposit.source === 'sms') {
-    notify.toAdmins(`🟢 Deposit #${deposit.id} auto-approved from SMS: ${displayName(user)} · ${birr(deposit.amount_cents)} Birr · ${deposit.txn_id}`);
+    notify.toAdmins(`🟢 Deposit #${deposit.id} auto-approved from SMS: ${displayName(user)} · ${birr(deposit.amount_cents)} Birr · ${deposit.txn_id}` +
+      (payerNote ? `\nℹ️ ${payerNote}` : ''));
   }
 }
 

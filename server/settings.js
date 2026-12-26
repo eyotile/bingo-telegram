@@ -34,10 +34,11 @@ const DEFAULTS = Object.freeze({
   // The payer's phone in the SMS ("from Abebe (2519****5678)" or "from 0911225678"): the group captures its
   // last 4 digits. Masked digits (*) are skipped.
   smsPayerPattern: '(?:from|ከ)\\s*(?:[^()\\n]{0,60}\\()?\\s*[+0-9*\\s]*?([0-9]{4})(?![0-9*])',
-  // Approve automatically only when the SMS's payer number ends like the player's own phone and the amount
-  // the player entered equals the SMS amount. Anything else waits for an admin. Stops someone who learns
-  // another player's transaction ID from claiming their money.
-  smsRequirePayerMatch: true,
+  // On: approve automatically only when the SMS's payer number ends like the player's own phone; others wait
+  // for an admin (stops someone who learns another player's transaction ID from claiming their money).
+  // Off (the owner's choice): payments from any number are approved at once, and the admin alert names the
+  // paying number. The transaction ID still works only once, and the automatic limits still apply.
+  smsRequirePayerMatch: false,
   // Pending deposits one player may have at a time.
   maxPendingDeposits: 3
 });
